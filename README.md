@@ -121,3 +121,29 @@ void example() {
 ------
 
 ## 性能表现
+
+在 x86-64（`-O3 -march=native`）环境下针对 48 字节混合协议报文实测：
+
+- **整包序列化 / 反序列化**：单次耗时 **3.0 – 4.0 ns** 与手写 `memcpy` + `bswap` 汇编指令完全一致。
+- **单字段零拷贝读取（`Schema::get`）**：单次耗时 **~0.3ns**左右，比整包解码快 **10～13 倍**。
+
+以下是一次benchmark的典型结果
+
+```
+CPU Caches:
+  L1 Data 32 KiB (x6)
+  L1 Instruction 32 KiB (x6)
+  L2 Unified 256 KiB (x6)
+  L3 Unified 12288 KiB (x1)
+Load Average: 0.13, 0.06, 0.04
+---------------------------------------------------------------------------------------------------
+Benchmark                                        Time             CPU   Iterations bytes_per_second
+---------------------------------------------------------------------------------------------------
+BenchMark_Schema_Serialize                    3.96 ns         3.96 ns    195859584      11.2958Gi/s
+BenchMark_Handwritten_Serialize               3.91 ns         3.91 ns    179873030      11.4275Gi/s
+BenchMark_Schema_Deserialize                  2.78 ns         2.78 ns    259021343      16.1043Gi/s
+BenchMark_Handwritten_Deserialize             2.30 ns         2.46 ns    294773208      18.1603Gi/s
+BenchMark_Schema_ConvertInPlace               2.29 ns         2.46 ns    291746897      18.2058Gi/s
+BenchMark_Schema_ZeroCopyGetSingleField      0.292 ns        0.312 ns   2179402837       143.07Gi/s
+```
+

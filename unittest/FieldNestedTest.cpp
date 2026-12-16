@@ -2,7 +2,8 @@
  * @file    FieldNestedTest.cpp 2026-12-13 11:42:41
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldInteger.hpp"
+#include "ForFieldNested.hpp"
 
 #include "gmock/gmock.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -18,23 +19,25 @@ namespace
     struct NestedTickSchema
     {
         static constexpr std::size_t size = 6; // 2 + 4 字节
-
+        template<WirePolicy Policy = CheckedPolicy>
         static bool deserialize(const std::byte*& p, const std::byte* end, NestedTick& msg) noexcept
         {
-            return FieldInteger<&NestedTick::exchange_id, std::endian::big>::deserialize(p, end, msg) &&
-                FieldInteger<&NestedTick::price, std::endian::big>::deserialize(p, end, msg);
+            return FieldInteger<&NestedTick::exchange_id, std::endian::big>::template deserialize<Policy>(p, end, msg) &&
+                FieldInteger<&NestedTick::price, std::endian::big>::template deserialize<Policy>(p, end, msg);
         }
 
+        template<WirePolicy Policy = CheckedPolicy>
         static bool serialize(const NestedTick& msg, std::byte*& p, const std::byte* end) noexcept
         {
-            return FieldInteger<&NestedTick::exchange_id, std::endian::big>::serialize(msg, p, end) &&
-                FieldInteger<&NestedTick::price, std::endian::big>::serialize(msg, p, end);
+            return FieldInteger<&NestedTick::exchange_id, std::endian::big>::template serialize<Policy>(msg, p, end) &&
+                FieldInteger<&NestedTick::price, std::endian::big>::template serialize<Policy>(msg, p, end);
         }
 
+        template<WirePolicy Policy = CheckedPolicy>
         static bool convert_in_place(std::byte*& p, const std::byte* end) noexcept
         {
-            return FieldInteger<&NestedTick::exchange_id, std::endian::big>::convert_in_place(p, end) &&
-                FieldInteger<&NestedTick::price, std::endian::big>::convert_in_place(p, end);
+            return FieldInteger<&NestedTick::exchange_id, std::endian::big>::template convert_in_place<Policy>(p, end) &&
+                FieldInteger<&NestedTick::price, std::endian::big>::template convert_in_place<Policy>(p, end);
         }
     };
 
@@ -141,7 +144,6 @@ TEST(FieldNestedTest, UnalignedConvertInPlace)
 // 5. 缓冲区不足边界拦截测试
 TEST(FieldNestedTest, InsufficientBufferRejected)
 {
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     std::array<std::byte, 5> short_buf {}; // 5 字节，不足 NestedTick 的 6 字节
     OuterQuoteMsg msg {};
 
@@ -157,9 +159,6 @@ TEST(FieldNestedTest, InsufficientBufferRejected)
     std::byte* cp = short_buf.data();
     EXPECT_FALSE(TickField::convert_in_place(cp, re));
     EXPECT_EQ(cp, short_buf.data());
-#else
-    SUCCEED();
-#endif
 }
 
 //

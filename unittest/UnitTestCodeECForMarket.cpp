@@ -2,7 +2,12 @@
  * @file    UnitTestCodeECForMarket.cpp 2026-12-12 16:25:30
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldInteger.hpp"
+#include "ForFieldEnum.hpp"
+#include "ForFixedBytesField.hpp"
+#include "ForFixedArrayField.hpp"
+#include "ForVariableArrayField.hpp"
+#include "PodCodeEC.hpp"
 
 #include "gmock/gmock.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -158,7 +163,6 @@ TEST(SchemaEngineTest, EndToEndRoundTripAndZeroCopyAccess)
 // 3. 边界异常与截断报文安全测试
 TEST(SchemaEngineTest, BoundsAndExceptionSafety)
 {
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
 
     std::array<std::byte, 10>        truncated_buf {}; // 小于固定头部 14 字节
     const std::span<const std::byte> short_span(truncated_buf);
@@ -175,9 +179,6 @@ TEST(SchemaEngineTest, BoundsAndExceptionSafety)
     const std::byte*       re  = truncated_buf.data() + truncated_buf.size();
     EXPECT_FALSE(FullMarketSchema::deserialize(rp, re, dst));
     EXPECT_EQ(rp, truncated_buf.data());
-#else
-    SUCCEED();
-#endif
 }
 
 //

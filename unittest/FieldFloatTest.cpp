@@ -2,7 +2,7 @@
  * @file    FieldFloatTest.cpp 2026-12-12 20:25:29
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldFloat.hpp"
 
 #include "gmock/gmock.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -58,8 +58,8 @@ TEST(FieldFloatTest, SerializeAndDeserializeRoundTrip)
         std::byte* wp = wire_buf.data();
         const std::byte* we = wire_buf.data() + wire_buf.size();
 
-        ASSERT_TRUE(TempField::serialize(src, wp, we));
-        ASSERT_TRUE(PressureField::serialize(src, wp, we));
+        ASSERT_TRUE(TempField::serialize<UncheckedPolicy>(src, wp, we));
+        ASSERT_TRUE(PressureField::serialize<UncheckedPolicy>(src, wp, we));
         EXPECT_EQ(wp, we);
     }
 
@@ -75,8 +75,8 @@ TEST(FieldFloatTest, SerializeAndDeserializeRoundTrip)
         const std::byte* re = wire_buf.data() + wire_buf.size();
         SensorReading dst {};
 
-        ASSERT_TRUE(TempField::deserialize(rp, re, dst));
-        ASSERT_TRUE(PressureField::deserialize(rp, re, dst));
+        ASSERT_TRUE(TempField::deserialize<UncheckedPolicy>(rp, re, dst));
+        ASSERT_TRUE(PressureField::deserialize<UncheckedPolicy>(rp, re, dst));
         EXPECT_EQ(rp, re);
 
         EXPECT_FLOAT_EQ(dst.temperature, src.temperature);
@@ -93,13 +93,13 @@ TEST(FieldFloatTest, SerializeAndDeserializeRoundTrip)
 
         std::byte* wp = wire_buf.data();
         const std::byte* we = wire_buf.data() + wire_buf.size();
-        ASSERT_TRUE(TempField::serialize(special_src, wp, we));
-        ASSERT_TRUE(PressureField::serialize(special_src, wp, we));
+        ASSERT_TRUE(TempField::serialize<UncheckedPolicy>(special_src, wp, we));
+        ASSERT_TRUE(PressureField::serialize<UncheckedPolicy>(special_src, wp, we));
 
         const std::byte* rp = wire_buf.data();
         SensorReading special_dst {};
-        ASSERT_TRUE(TempField::deserialize(rp, we, special_dst));
-        ASSERT_TRUE(PressureField::deserialize(rp, we, special_dst));
+        ASSERT_TRUE(TempField::deserialize<UncheckedPolicy>(rp, we, special_dst));
+        ASSERT_TRUE(PressureField::deserialize<UncheckedPolicy>(rp, we, special_dst));
 
         EXPECT_TRUE(std::isinf(special_dst.temperature));
         EXPECT_LT(special_dst.temperature, 0.0f);
@@ -118,7 +118,7 @@ TEST(FieldFloatTest, UnalignedConvertInPlace)
     std::byte* p = buf.data() + 1;
     const std::byte* e = buf.data() + buf.size();
 
-    ASSERT_TRUE(TempField::convert_in_place(p, e));
+    ASSERT_TRUE(TempField::convert_in_place<UncheckedPolicy>(p, e));
     EXPECT_EQ(p, e);
 
     float host_temp = 0.0f;
@@ -132,7 +132,6 @@ TEST(FieldFloatTest, InsufficientBufferRejected)
     std::array<std::byte, 7> short_buf {}; // 7 字节，不足 8 字节 double
     SensorReading msg {};
 
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     const std::byte* rp = short_buf.data();
     const std::byte* re = short_buf.data() + short_buf.size();
 
@@ -146,10 +145,6 @@ TEST(FieldFloatTest, InsufficientBufferRejected)
     std::byte* cp = short_buf.data();
     EXPECT_FALSE(PressureField::convert_in_place(cp, re));
     EXPECT_EQ(cp, short_buf.data());
-#else
-    SUCCEED();
-#endif
-
 }
 //
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------

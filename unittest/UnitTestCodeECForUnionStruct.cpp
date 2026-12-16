@@ -2,7 +2,10 @@
  * @file    UnitTestCodeECForUnionStruct.hpp 2026-12-03 16:00:18
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "PodCodeEC.hpp"
+#include "ForFieldInteger.hpp"
+#include "ForFieldUnion.hpp"
+
 
 #include <array>
 

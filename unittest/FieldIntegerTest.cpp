@@ -2,7 +2,7 @@
  * @file    FieldIntegerTest.cpp 2026-12-12 19:30:14
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldInteger.hpp"
 
 #include "gmock/gmock.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -67,10 +67,10 @@ TEST(FieldIntegerTest, SerializeAndDeserializeRoundTrip)
         std::byte* wp = wire_buf.data();
         const std::byte* we = wire_buf.data() + wire_buf.size();
 
-        ASSERT_TRUE(VersionField::serialize(src, wp, we));
-        ASSERT_TRUE(TypeField::serialize(src, wp, we));
-        ASSERT_TRUE(PriceField::serialize(src, wp, we));
-        ASSERT_TRUE(OrderIdField::serialize(src, wp, we));
+        ASSERT_TRUE(VersionField::serialize<UncheckedPolicy>(src, wp, we));
+        ASSERT_TRUE(TypeField::serialize<UncheckedPolicy>(src, wp, we));
+        ASSERT_TRUE(PriceField::serialize<UncheckedPolicy>(src, wp, we));
+        ASSERT_TRUE(OrderIdField::serialize<UncheckedPolicy>(src, wp, we));
         EXPECT_EQ(wp, we);
     }
 
@@ -80,10 +80,10 @@ TEST(FieldIntegerTest, SerializeAndDeserializeRoundTrip)
         const std::byte* re = wire_buf.data() + wire_buf.size();
         TradeMsg dst {};
 
-        ASSERT_TRUE(VersionField::deserialize(rp, re, dst));
-        ASSERT_TRUE(TypeField::deserialize(rp, re, dst));
-        ASSERT_TRUE(PriceField::deserialize(rp, re, dst));
-        ASSERT_TRUE(OrderIdField::deserialize(rp, re, dst));
+        ASSERT_TRUE(VersionField::deserialize<UncheckedPolicy>(rp, re, dst));
+        ASSERT_TRUE(TypeField::deserialize<UncheckedPolicy>(rp, re, dst));
+        ASSERT_TRUE(PriceField::deserialize<UncheckedPolicy>(rp, re, dst));
+        ASSERT_TRUE(OrderIdField::deserialize<UncheckedPolicy>(rp, re, dst));
         EXPECT_EQ(rp, re);
 
         EXPECT_EQ(dst.version, src.version);
@@ -107,9 +107,9 @@ TEST(FieldIntegerTest, UnalignedConvertInPlace)
     std::byte* p = buf.data();
     const std::byte* e = buf.data() + buf.size();
 
-    ASSERT_TRUE(VersionField::convert_in_place(p, e));
-    ASSERT_TRUE(TypeField::convert_in_place(p, e));
-    ASSERT_TRUE(OrderIdField::convert_in_place(p, e));
+    ASSERT_TRUE(VersionField::convert_in_place<UncheckedPolicy>(p, e));
+    ASSERT_TRUE(TypeField::convert_in_place<UncheckedPolicy>(p, e));
+    ASSERT_TRUE(OrderIdField::convert_in_place<UncheckedPolicy>(p, e));
     EXPECT_EQ(p, e);
 
     // 验证原地转换为本机字节序后的数值正确
@@ -130,7 +130,7 @@ TEST(FieldIntegerTest, InsufficientBufferRejected)
 
     const std::byte* rp = small_buf.data();
     const std::byte* re = small_buf.data() + small_buf.size();
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
+
     EXPECT_FALSE(OrderIdField::deserialize(rp, re, msg));
     EXPECT_EQ(rp, small_buf.data());
 
@@ -142,9 +142,7 @@ TEST(FieldIntegerTest, InsufficientBufferRejected)
     std::byte* cp = small_buf.data();
     EXPECT_FALSE(OrderIdField::convert_in_place(cp, re));
     EXPECT_EQ(cp, small_buf.data());
-#else
-    SUCCEED();
-#endif
+
 }
 
 //

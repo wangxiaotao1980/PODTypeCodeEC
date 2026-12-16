@@ -2,7 +2,10 @@
  * @file    FeildUnionTest.cpp 2026-12-13 12:54:58
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldInteger.hpp"
+#include "ForFieldUnion.hpp"
+#include "ForFieldEnum.hpp"
+#include "PodCodeEC.hpp"
 
 #include "gmock/gmock.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -37,19 +40,22 @@ namespace
     {
         static constexpr std::size_t size = 4;
 
+        template<WirePolicy Policy = CheckedPolicy>
         static bool deserialize(const std::byte*& p, const std::byte* end, HeartbeatBody& m) noexcept
         {
-            return FieldInteger<&HeartbeatBody::seq, std::endian::big>::deserialize(p, end, m);
+            return FieldInteger<&HeartbeatBody::seq, std::endian::big>::template deserialize<Policy>(p, end, m);
         }
 
+        template<WirePolicy Policy = CheckedPolicy>
         static bool serialize(const HeartbeatBody& m, std::byte*& p, const std::byte* end) noexcept
         {
-            return FieldInteger<&HeartbeatBody::seq, std::endian::big>::serialize(m, p, end);
+            return FieldInteger<&HeartbeatBody::seq, std::endian::big>::template serialize<Policy>(m, p, end);
         }
 
+        template<WirePolicy Policy = CheckedPolicy>
         static bool convert_in_place(std::byte*& p, const std::byte* end) noexcept
         {
-            return FieldInteger<&HeartbeatBody::seq, std::endian::big>::convert_in_place(p, end);
+            return FieldInteger<&HeartbeatBody::seq, std::endian::big>::template convert_in_place<Policy>(p, end);
         }
     };
 
@@ -57,22 +63,25 @@ namespace
     {
         static constexpr std::size_t size = 10;
 
+        template<WirePolicy Policy = CheckedPolicy>
         static bool deserialize(const std::byte*& p, const std::byte* end, OrderBody& m) noexcept
         {
-            return FieldInteger<&OrderBody::symbol_id, std::endian::big>::deserialize(p, end, m) &&
-                    FieldInteger<&OrderBody::quantity, std::endian::big>::deserialize(p, end, m);
+            return FieldInteger<&OrderBody::symbol_id, std::endian::big>::template deserialize<Policy>(p, end, m) &&
+                    FieldInteger<&OrderBody::quantity, std::endian::big>::template deserialize<Policy>(p, end, m);
         }
 
+        template<WirePolicy Policy = CheckedPolicy>
         static bool serialize(const OrderBody& m, std::byte*& p, const std::byte* end) noexcept
         {
-            return FieldInteger<&OrderBody::symbol_id, std::endian::big>::serialize(m, p, end) &&
-                    FieldInteger<&OrderBody::quantity, std::endian::big>::serialize(m, p, end);
+            return FieldInteger<&OrderBody::symbol_id, std::endian::big>::template serialize<Policy>(m, p, end) &&
+                    FieldInteger<&OrderBody::quantity, std::endian::big>::template serialize<Policy>(m, p, end);
         }
 
+        template<WirePolicy Policy = CheckedPolicy>
         static bool convert_in_place(std::byte*& p, const std::byte* end) noexcept
         {
-            return FieldInteger<&OrderBody::symbol_id, std::endian::big>::convert_in_place(p, end) &&
-                    FieldInteger<&OrderBody::quantity, std::endian::big>::convert_in_place(p, end);
+            return FieldInteger<&OrderBody::symbol_id, std::endian::big>::template convert_in_place<Policy>(p, end) &&
+                    FieldInteger<&OrderBody::quantity, std::endian::big>::template convert_in_place<Policy>(p, end);
         }
     };
 
@@ -252,7 +261,6 @@ TEST(CaseBuiltinTest, ConvertInPlaceAndBoundsCheck)
     std::memcpy(&host_val, buf.data(), sizeof(host_val));
     EXPECT_EQ(host_val, -100);
 
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     // 缓冲区不足 4 字节拦截
     std::array<std::byte, 2> short_buf {};
     const std::byte*         rp = short_buf.data();
@@ -260,9 +268,6 @@ TEST(CaseBuiltinTest, ConvertInPlaceAndBoundsCheck)
     ScalarPayloadUnion       out {};
     EXPECT_FALSE(Int32Case::deserialize(rp, re, out));
     EXPECT_EQ(rp, short_buf.data());
-#else
-    SUCCEED();
-#endif
 }
 
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -403,7 +408,6 @@ TEST(CaseArrayImplTest, ConvertInPlaceAndInsufficientBuffer)
     EXPECT_EQ(v0, 1u);
     EXPECT_EQ(v1, 2u);
     EXPECT_EQ(v2, 3u);
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     // 缓冲区不足 12 字节拦截（仅 10 字节）
     std::array<std::byte, 10> short_buf {};
     const std::byte*          rp = short_buf.data();
@@ -411,9 +415,6 @@ TEST(CaseArrayImplTest, ConvertInPlaceAndInsufficientBuffer)
     ArrayPayloadUnion         out {};
     EXPECT_FALSE(RawPricesCase::deserialize(rp, re, out));
     EXPECT_EQ(rp, short_buf.data());
-#else
-    SUCCEED();
-#endif
 }
 
 struct SubPoint
@@ -422,26 +423,37 @@ struct SubPoint
     int16_t y;
 };
 
+
+//using SubPointSchema = Schema<
+//    FieldInteger<&SubPoint::x>,
+//    FieldInteger<&SubPoint::y>
+//>;
+
+
+
 struct SubPointSchema
 {
     static constexpr std::size_t size = 4;
 
+    template<WirePolicy Policy = CheckedPolicy>
     static bool deserialize(const std::byte*& p, const std::byte* end, SubPoint& pt) noexcept
     {
-        return FieldInteger<&SubPoint::x, std::endian::big>::deserialize(p, end, pt) &&
-                FieldInteger<&SubPoint::y, std::endian::big>::deserialize(p, end, pt);
+        return FieldInteger<&SubPoint::x, std::endian::big>::template deserialize<Policy>(p, end, pt) &&
+                FieldInteger<&SubPoint::y, std::endian::big>::template deserialize<Policy>(p, end, pt);
     }
 
+    template<WirePolicy Policy = CheckedPolicy>
     static bool serialize(const SubPoint& pt, std::byte*& p, const std::byte* end) noexcept
     {
-        return FieldInteger<&SubPoint::x, std::endian::big>::serialize(pt, p, end) &&
-                FieldInteger<&SubPoint::y, std::endian::big>::serialize(pt, p, end);
+        return FieldInteger<&SubPoint::x, std::endian::big>::template serialize<Policy>(pt, p, end) &&
+                FieldInteger<&SubPoint::y, std::endian::big>::template serialize<Policy>(pt, p, end);
     }
 
+    template<WirePolicy Policy = CheckedPolicy>
     static bool convert_in_place(std::byte*& p, const std::byte* end) noexcept
     {
-        return FieldInteger<&SubPoint::x, std::endian::big>::convert_in_place(p, end) &&
-                FieldInteger<&SubPoint::y, std::endian::big>::convert_in_place(p, end);
+        return FieldInteger<&SubPoint::x, std::endian::big>::template convert_in_place<Policy>(p, end) &&
+                FieldInteger<&SubPoint::y, std::endian::big>::template convert_in_place<Policy>(p, end);
     }
 };
 
@@ -671,7 +683,6 @@ TEST(FieldUnionTest, UnknownTagAndBoundsCheck)
 
     // 1) 未知 Tag 序列化拦截
     {
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
 
         EventMessage bad_msg {};
         bad_msg.type        = EventType::Unknown;
@@ -679,14 +690,10 @@ TEST(FieldUnionTest, UnknownTagAndBoundsCheck)
         const std::byte* we = buf.data() + buf.size();
         EXPECT_FALSE(EventUnionField::serialize(bad_msg, wp, we));
         EXPECT_EQ(wp, buf.data());
-#else
-        SUCCEED();
-#endif
     }
 
     // 2) 未知 Tag 反序列化拦截
     {
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
 
         EventMessage dst {};
         dst.type            = EventType::Unknown;
@@ -694,14 +701,10 @@ TEST(FieldUnionTest, UnknownTagAndBoundsCheck)
         const std::byte* re = buf.data() + buf.size();
         EXPECT_FALSE(EventUnionField::deserialize(rp, re, dst));
         EXPECT_EQ(rp, buf.data());
-#else
-        SUCCEED();
-#endif
     }
 
     // 3) 缓冲区不足 8 字节拦截（仅 6 字节）
     {
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
         std::array<std::byte, 6> short_buf {};
         EventMessage             msg {};
         msg.type            = EventType::Ping;
@@ -709,9 +712,6 @@ TEST(FieldUnionTest, UnknownTagAndBoundsCheck)
         const std::byte* re = short_buf.data() + short_buf.size();
         EXPECT_FALSE(EventUnionField::deserialize(rp, re, msg));
         EXPECT_EQ(rp, short_buf.data());
-#else
-        SUCCEED();
-#endif
     }
 }
 

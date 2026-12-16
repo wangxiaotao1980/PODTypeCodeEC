@@ -2,7 +2,7 @@
  * @file    FixedBytesFieldTest.cpp 2026-12-13 14:07:35
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFixedBytesField.hpp"
 
 #include <array>
 
@@ -115,18 +115,13 @@ TEST(FixedBytesFieldTest, ConvertInPlaceAndZeroLengthArray)
 
     EmptyBytesMsg msg {};
     const std::byte* rp = nullptr;
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     EXPECT_FALSE(EmptyField::deserialize(rp, rp, msg));
-#else
-    EXPECT_TRUE(EmptyField::deserialize(rp, rp, msg));
-#endif
 
 }
 
 // 4. 缓冲区空间不足边界拦截测试
 TEST(FixedBytesFieldTest, InsufficientBufferRejected)
 {
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     std::array<std::byte, 5> short_buf {}; // 仅 5 字节，不足 ticker 的 6 字节
     AuthPacket pkt {};
 
@@ -142,10 +137,6 @@ TEST(FixedBytesFieldTest, InsufficientBufferRejected)
     std::byte* cp = short_buf.data();
     EXPECT_FALSE(TickerField::convert_in_place(cp, re));
     EXPECT_EQ(cp, short_buf.data());
-#else
-    SUCCEED();
-#endif
-
 }
 //
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------

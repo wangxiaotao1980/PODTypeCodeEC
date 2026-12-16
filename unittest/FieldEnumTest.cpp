@@ -2,7 +2,7 @@
  * @file    FieldEnumTest.cpp 2026-12-12 20:15:42
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldEnum.hpp"
 
 #include "gmock/gmock.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -78,9 +78,9 @@ TEST(FieldEnumTest, SerializeAndDeserializeRoundTrip)
         std::byte* wp = wire_buf.data();
         const std::byte* we = wire_buf.data() + wire_buf.size();
 
-        ASSERT_TRUE(SideField::serialize(src, wp, we));
-        ASSERT_TRUE(TypeField::serialize(src, wp, we));
-        ASSERT_TRUE(CodeField::serialize(src, wp, we));
+        ASSERT_TRUE(SideField::serialize<UncheckedPolicy>(src, wp, we));
+        ASSERT_TRUE(TypeField::serialize<UncheckedPolicy>(src, wp, we));
+        ASSERT_TRUE(CodeField::serialize<UncheckedPolicy>(src, wp, we));
         EXPECT_EQ(wp, we);
     }
 
@@ -95,9 +95,9 @@ TEST(FieldEnumTest, SerializeAndDeserializeRoundTrip)
         const std::byte* re = wire_buf.data() + wire_buf.size();
         OrderPacket dst {};
 
-        ASSERT_TRUE(SideField::deserialize(rp, re, dst));
-        ASSERT_TRUE(TypeField::deserialize(rp, re, dst));
-        ASSERT_TRUE(CodeField::deserialize(rp, re, dst));
+        ASSERT_TRUE(SideField::deserialize<UncheckedPolicy>(rp, re, dst));
+        ASSERT_TRUE(TypeField::deserialize<UncheckedPolicy>(rp, re, dst));
+        ASSERT_TRUE(CodeField::deserialize<UncheckedPolicy>(rp, re, dst));
         EXPECT_EQ(rp, re);
 
         EXPECT_EQ(dst.side, src.side);
@@ -117,8 +117,8 @@ TEST(FieldEnumTest, UnalignedConvertInPlace)
     std::byte* p = buf.data();
     const std::byte* e = buf.data() + buf.size();
 
-    ASSERT_TRUE(SideField::convert_in_place(p, e));
-    ASSERT_TRUE(TypeField::convert_in_place(p, e));
+    ASSERT_TRUE(SideField::convert_in_place<UncheckedPolicy>(p, e));
+    ASSERT_TRUE(TypeField::convert_in_place<UncheckedPolicy>(p, e));
     EXPECT_EQ(p, e);
 
     uint16_t raw_type = 0;
@@ -131,7 +131,6 @@ TEST(FieldEnumTest, InsufficientBufferRejected)
 {
     std::array<std::byte, 1> tiny_buf {}; // 仅 1 字节，不足 2 字节 OrderType
     OrderPacket pkt {};
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     const std::byte* rp = tiny_buf.data();
     const std::byte* re = tiny_buf.data() + tiny_buf.size();
     EXPECT_FALSE(TypeField::deserialize(rp, re, pkt));
@@ -144,9 +143,6 @@ TEST(FieldEnumTest, InsufficientBufferRejected)
     std::byte* cp = tiny_buf.data();
     EXPECT_FALSE(TypeField::convert_in_place(cp, re));
     EXPECT_EQ(cp, tiny_buf.data());
-#else
-    SUCCEED();
-#endif
 }
 
 //

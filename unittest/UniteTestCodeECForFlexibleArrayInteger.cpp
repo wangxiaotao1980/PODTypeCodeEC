@@ -2,7 +2,9 @@
  * @file    UniteTestCodeECForFlexibleArrayInteger.cpp 2026-12-03 17:15:30
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldInteger.hpp"
+#include "PodCodeEC.hpp"
+#include "ForVariableArrayField.hpp"
 
 #include <array>
 

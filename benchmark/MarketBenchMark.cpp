@@ -2,7 +2,14 @@
  * @file    MarketBenchMark.cpp 2026-12-13 20:10:27
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "PodCodeECBase.hpp"
+#include "ForFieldInteger.hpp"
+#include "ForFieldEnum.hpp"
+#include "ForFixedBytesField.hpp"
+#include "ForFieldPadding.hpp"
+#include "ForFieldFloat.hpp"
+#include "PodCodeEC.hpp"
+
 
 #include "benchmark/benchmark.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -182,7 +189,7 @@ namespace
         {
             std::byte*       p   = buffer.data();
             const std::byte* end = buffer.data() + buffer.size();
-            OrderTickSchema::serialize(tick, p, end);
+            OrderTickSchema::serialize<UncheckedPolicy>(tick, p, end);
             benchmark::DoNotOptimize(buffer.data());
             benchmark::ClobberMemory();
         }
@@ -220,7 +227,7 @@ namespace
         const OrderTick                                          src = make_sample_tick();
         alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
         std::byte*                                               wp = buffer.data();
-        (void)OrderTickSchema::serialize(src, wp, buffer.data() + buffer.size());
+        (void)OrderTickSchema::serialize<UncheckedPolicy>(src, wp, buffer.data() + buffer.size());
 
         OrderTick dst {};
 
@@ -228,7 +235,7 @@ namespace
         {
             const std::byte* p   = buffer.data();
             const std::byte* end = buffer.data() + buffer.size();
-            OrderTickSchema::deserialize(p, end, dst);
+            OrderTickSchema::deserialize<UncheckedPolicy>(p, end, dst);
             benchmark::DoNotOptimize(dst);
             benchmark::ClobberMemory();
         }
@@ -269,13 +276,13 @@ namespace
         const OrderTick                                          src = make_sample_tick();
         alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
         std::byte*                                               wp = buffer.data();
-        (void)OrderTickSchema::serialize(src, wp, buffer.data() + buffer.size());
+        (void)OrderTickSchema::serialize<UncheckedPolicy>(src, wp, buffer.data() + buffer.size());
 
         for (auto _ : state)
         {
             std::byte*       p   = buffer.data();
             const std::byte* end = buffer.data() + buffer.size();
-            OrderTickSchema::convert_in_place(p, end);
+            OrderTickSchema::convert_in_place<UncheckedPolicy>(p, end);
             benchmark::DoNotOptimize(buffer.data());
             benchmark::ClobberMemory();
         }
@@ -293,11 +300,11 @@ namespace
         const OrderTick                                          src = make_sample_tick();
         alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
         std::byte*                                               wp = buffer.data();
-        (void)OrderTickSchema::serialize(src, wp, buffer.data() + buffer.size());
+        (void)OrderTickSchema::serialize<UncheckedPolicy>(src, wp, buffer.data() + buffer.size());
 
         for (auto _ : state)
         {
-            double price = OrderTickSchema::get<6>(buffer.data());
+            double price = OrderTickSchema::get<6, UncheckedPolicy>(buffer.data());
             benchmark::DoNotOptimize(price);
             benchmark::ClobberMemory();
         }

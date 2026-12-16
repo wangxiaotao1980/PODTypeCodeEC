@@ -2,7 +2,10 @@
  * @file    UnitTestCodeECForUnionBuiltin.cpp 2026-12-10 21:57:51
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "PodCodeEC.hpp"
+#include "ForFieldEnum.hpp"
+#include "ForFieldUnion.hpp"
+
 
 #include <array>
 

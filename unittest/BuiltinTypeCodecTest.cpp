@@ -2,7 +2,8 @@
  * @file    BuiltinTypeCodecTest.cpp 2026-12-12 18:31:52
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "PodCodeECBase.hpp"
+
 #include "gmock/gmock.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
@@ -41,16 +42,16 @@ TEST(BuiltinTypeCodecTest, TypeConstraintsAndSize)
     static_assert(BuiltinTypeCodec<double>::size == 8);
 
     // 负向约束拦截（bool、底层为 bool 的枚举、long double、指针、结构体）
-    static_assert(CanUseBuiltinCodec<bool>);
-    static_assert(CanUseBuiltinCodec<BadBoolEnum>);
-    static_assert(CanUseBuiltinCodec<long double>);
-    static_assert(CanUseBuiltinCodec<int*>);
+    static_assert(!CanUseBuiltinCodec<bool>);
+    static_assert(!CanUseBuiltinCodec<BadBoolEnum>);
+    static_assert(!CanUseBuiltinCodec<long double>);
+    static_assert(!CanUseBuiltinCodec<int*>);
 
     struct NotBuiltin
     {
         int a;
     };
-    static_assert(CanUseBuiltinCodec<NotBuiltin>);
+    static_assert(!CanUseBuiltinCodec<NotBuiltin>);
 
     SUCCEED();
 }
@@ -156,28 +157,18 @@ TEST(BuiltinTypeCodecTest, InsufficientBufferFailsSafely)
     const std::byte* rp = tiny_buf.data();
     const std::byte* re = tiny_buf.data() + tiny_buf.size();
     float f = 0.0f;
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     EXPECT_FALSE((BuiltinTypeCodec<float>::deserialize(rp, re, f)));
     EXPECT_EQ(rp, tiny_buf.data());
-#else
-    SUCCEED();
-#endif
+
 
     std::byte* wp = tiny_buf.data();
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     EXPECT_FALSE((BuiltinTypeCodec<float>::serialize(1.5f, wp, re)));
     EXPECT_EQ(wp, tiny_buf.data());
-#else
-    SUCCEED();
-#endif
+
 
     std::byte* cp = tiny_buf.data();
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     EXPECT_FALSE((BuiltinTypeCodec<float>::convert_in_place(cp, re)));
     EXPECT_EQ(cp, tiny_buf.data());
-#else
-    SUCCEED();
-#endif
 }
 //
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------

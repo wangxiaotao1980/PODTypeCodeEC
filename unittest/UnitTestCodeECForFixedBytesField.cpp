@@ -2,7 +2,9 @@
  * @file    UnitTestCodeECForFixedBytesField.cpp 2026-11-25 10:44:49
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldInteger.hpp"
+#include "ForFixedBytesField.hpp"
+#include "PodCodeEC.hpp"
 
 #include <array>
 

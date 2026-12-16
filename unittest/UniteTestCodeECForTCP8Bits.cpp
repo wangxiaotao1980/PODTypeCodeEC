@@ -2,7 +2,9 @@
  * @file    UniteTestCodeECForTCPIP.cpp 2026-12-05 10:57:22
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForField8BitsPack.hpp"
+#include "ForFieldInteger.hpp"
+#include "PodCodeEC.hpp"
 
 #include <array>
 #include <cstdint>

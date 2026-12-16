@@ -2,7 +2,9 @@
  * @file    FieldPaddingTest.cpp 2026-12-13 12:08:02
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldPadding.hpp"
+#include "ForFieldInteger.hpp"
+
 #include <array>
 
 #include "gmock/gmock.h"
@@ -92,8 +94,6 @@ TEST(FieldPaddingTest, DeserializeAndConvertInPlaceSkipBytes)
 // 4. 缓冲区不足边界拦截测试（防越界写入/读取）
 TEST(FieldPaddingTest, InsufficientBufferRejected)
 {
-
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     std::array<std::byte, 2> short_buf = { std::byte { 0xEE }, std::byte { 0xEE } };
     DummyMsg msg {};
 
@@ -121,14 +121,6 @@ TEST(FieldPaddingTest, InsufficientBufferRejected)
         EXPECT_FALSE(FieldPadding<3>::convert_in_place(cp, ce));
         EXPECT_EQ(cp, short_buf.data());
     }
-#else
-    SUCCEED();
-#endif
 }
-
-//
-//--------------------------------------------------------------------------------------------------------------------------------------------------------------
-
-
 //
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------

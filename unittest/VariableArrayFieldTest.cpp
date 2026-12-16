@@ -2,7 +2,9 @@
  * @file    VariableArrayFieldTest.cpp 2026-12-13 14:24:31
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "PodCodeECBase.hpp"
+#include "ForFieldInteger.hpp"
+#include "ForVariableArrayField.hpp"
 
 #include <array>
 
@@ -21,22 +23,25 @@ namespace
     {
         static constexpr std::size_t size = 6;
 
+        template <WirePolicy Policy = CheckedPolicy>
         static bool deserialize(const std::byte*& p, const std::byte* end, EntryItem& item) noexcept
         {
-            return FieldInteger<&EntryItem::id, std::endian::big>::deserialize(p, end, item) &&
-                    FieldInteger<&EntryItem::val, std::endian::big>::deserialize(p, end, item);
+            return FieldInteger<&EntryItem::id, std::endian::big>::template deserialize<Policy>(p, end, item) &&
+                    FieldInteger<&EntryItem::val, std::endian::big>::template deserialize<Policy>(p, end, item);
         }
 
+        template <WirePolicy Policy = CheckedPolicy>
         static bool serialize(const EntryItem& item, std::byte*& p, const std::byte* end) noexcept
         {
-            return FieldInteger<&EntryItem::id, std::endian::big>::serialize(item, p, end) &&
-                    FieldInteger<&EntryItem::val, std::endian::big>::serialize(item, p, end);
+            return FieldInteger<&EntryItem::id, std::endian::big>::template serialize<Policy>(item, p, end) &&
+                    FieldInteger<&EntryItem::val, std::endian::big>::template serialize<Policy>(item, p, end);
         }
 
+        template <WirePolicy Policy = CheckedPolicy>
         static bool convert_in_place(std::byte*& p, const std::byte* end) noexcept
         {
-            return FieldInteger<&EntryItem::id, std::endian::big>::convert_in_place(p, end) &&
-                    FieldInteger<&EntryItem::val, std::endian::big>::convert_in_place(p, end);
+            return FieldInteger<&EntryItem::id, std::endian::big>::template convert_in_place<Policy>(p, end) &&
+                    FieldInteger<&EntryItem::val, std::endian::big>::template convert_in_place<Policy>(p, end);
         }
     };
 
@@ -174,13 +179,9 @@ TEST(VariableArrayFieldTest, SpanGetAndGetElement)
     EXPECT_EQ(second.id, 2);
     EXPECT_EQ(second.val, 222);
 
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     // 越界索引或长度不整除应抛出 std::out_of_range
     EXPECT_THROW((void)ItemsField::get_element<2>(span_view), std::out_of_range);
     EXPECT_THROW((void)ItemsField::get(span_view.subspan(0, 5)), std::out_of_range);
-#else
-    SUCCEED();
-#endif
 
 }
 
@@ -204,7 +205,6 @@ TEST(VariableArrayFieldTest, ConvertInPlaceAndErrorCases)
     EXPECT_EQ(host_id, 7);
     EXPECT_EQ(host_val, 256);
 
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     // 2) 非整除长度原地转换应拦截返回 false
     std::byte* bad_cp = item_bytes.data();
     EXPECT_FALSE(ItemsField::convert_in_place(bad_cp, item_bytes.data() + 5));
@@ -217,9 +217,6 @@ TEST(VariableArrayFieldTest, ConvertInPlaceAndErrorCases)
     const std::byte*                rp = extra_byte_buf.data();
     EXPECT_FALSE(ItemsField::deserialize(rp, extra_byte_buf.data() + 13, msg_buf.msg()));
     EXPECT_FALSE(ItemsField::deserialize(rp, extra_byte_buf.data() + 11, msg_buf.msg()));
-#else
-    SUCCEED();
-#endif
 
 }
 

@@ -2,7 +2,8 @@
  * @file    UnitTestCodeECForInteger.cpp 2026-11-24 16:43:50
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldInteger.hpp"
+#include "PodCodeEC.hpp"
 
 #include <array>
 
@@ -167,7 +168,6 @@ TYPED_TEST(CodeECForIntegerTestSuite, BasicTestCase)
 
 TYPED_TEST(CodeECForIntegerTestSuite, BoundsCheckTestCase)
 {
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
     std::array<std::byte, TypeParam::size> raw {};
     {
         std::byte* write_p   = raw.data();
@@ -223,7 +223,6 @@ TYPED_TEST(CodeECForIntegerTestSuite, BoundsCheckTestCase)
         write_end = nullptr;
         ASSERT_FALSE(TypeParam::serialize(source, write_p, write_end));
     }
-#endif
 }
 
 TYPED_TEST(CodeECForIntegerTestSuite, SerialationAndDeSerialationTestCase)

@@ -2,7 +2,7 @@
  * @file    StructTypeCodecTest.cpp 2026-12-12 18:23:48
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "PodCodeECBase.hpp"
 #include "gmock/gmock.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
@@ -21,6 +21,7 @@ namespace
     {
         static constexpr std::size_t size = 6; // 2 + 4 字节
 
+        template<WirePolicy Policy = CheckedPolicy>
         static bool deserialize(const std::byte*& p, const std::byte* /*end*/, SubHeader& val) noexcept
         {
             read_integral<std::endian::big>(p, val.tag);
@@ -28,6 +29,7 @@ namespace
             return true;
         }
 
+        template<WirePolicy Policy = CheckedPolicy>
         static bool serialize(const SubHeader& val, std::byte*& p, const std::byte* /*end*/) noexcept
         {
             write_integral<std::endian::big>(p, val.tag);
@@ -35,6 +37,7 @@ namespace
             return true;
         }
 
+        template<WirePolicy Policy = CheckedPolicy>
         static bool convert_in_place(std::byte*& p, const std::byte* /*end*/) noexcept
         {
             auto* hdr = reinterpret_cast<SubHeader*>(p);
@@ -112,13 +115,8 @@ TEST(StructTypeCodecTest, InsufficientBufferRejected)
         const std::byte* rp = short_buf.data();
         const std::byte* re = short_buf.data() + short_buf.size();
         SubHeader out {};
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
         EXPECT_FALSE(SubHeaderCodec::deserialize(rp, re, out));
         ASSERT_EQ(rp, short_buf.data()); // 失败时游标不应推进
-#else
-        //EXPECT_TRUE(SubHeaderCodec::deserialize(rp, re, out)); 
-        //ASSERT_NE(rp, short_buf.data());
-#endif
     }
 
     // 序列化拦截
@@ -126,25 +124,16 @@ TEST(StructTypeCodecTest, InsufficientBufferRejected)
         std::byte* wp = short_buf.data();
         const std::byte* we = short_buf.data() + short_buf.size();
         SubHeader in { .tag = 1, .length = 2 };
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
         EXPECT_FALSE(SubHeaderCodec::serialize(in, wp, we));
         ASSERT_EQ(wp, short_buf.data());
-#else
-        // EXPECT_TRUE(SubHeaderCodec::serialize(in, wp, we)); // 可能崩溃
-#endif
-
     }
 
     // 原地转换拦截
     {
         std::byte* cp = short_buf.data();
         std::byte* ce = short_buf.data() + short_buf.size();
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
         EXPECT_FALSE(SubHeaderCodec::convert_in_place(cp, ce));
         ASSERT_EQ(cp, short_buf.data());
-#else
-        //EXPECT_FALSE(SubHeaderCodec::convert_in_place(cp, ce)); // 可能崩溃
-#endif
     }
 }
 //

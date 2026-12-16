@@ -2,7 +2,10 @@
  * @file    UnitTestCodeECForFixedArrayFloat.cpp 2026-12-08 10:39:32
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldInteger.hpp"
+#include "ForFixedArrayField.hpp"
+#include "PodCodeEC.hpp"
+
 
 #include <array>
 

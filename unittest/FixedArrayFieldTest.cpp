@@ -2,7 +2,8 @@
  * @file    FixedArrayFieldTest.cpp 2026-12-13 13:53:38
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldInteger.hpp"
+#include "ForFixedArrayField.hpp"
 
 #include <array>
 
@@ -19,22 +20,25 @@ struct LevelItemSchema
 {
     static constexpr std::size_t size = 6;
 
+    template <WirePolicy Policy = CheckedPolicy>
     static bool deserialize(const std::byte*& p, const std::byte* end, LevelItem& item) noexcept
     {
-        return FieldInteger<&LevelItem::price, std::endian::big>::deserialize(p, end, item) &&
-            FieldInteger<&LevelItem::volume, std::endian::big>::deserialize(p, end, item);
+        return FieldInteger<&LevelItem::price, std::endian::big>::template deserialize<Policy>(p, end, item) &&
+            FieldInteger<&LevelItem::volume, std::endian::big>::template deserialize<Policy>(p, end, item);
     }
 
+    template <WirePolicy Policy = CheckedPolicy>
     static bool serialize(const LevelItem& item, std::byte*& p, const std::byte* end) noexcept
     {
-        return FieldInteger<&LevelItem::price, std::endian::big>::serialize(item, p, end) &&
-            FieldInteger<&LevelItem::volume, std::endian::big>::serialize(item, p, end);
+        return FieldInteger<&LevelItem::price, std::endian::big>::template serialize<Policy>(item, p, end) &&
+            FieldInteger<&LevelItem::volume, std::endian::big>::template serialize<Policy>(item, p, end);
     }
 
+    template <WirePolicy Policy = CheckedPolicy>
     static bool convert_in_place(std::byte*& p, const std::byte* end) noexcept
     {
-        return FieldInteger<&LevelItem::price, std::endian::big>::convert_in_place(p, end) &&
-            FieldInteger<&LevelItem::volume, std::endian::big>::convert_in_place(p, end);
+        return FieldInteger<&LevelItem::price, std::endian::big>::template convert_in_place<Policy>(p, end) &&
+            FieldInteger<&LevelItem::volume, std::endian::big>::template convert_in_place<Policy>(p, end);
     }
 };
 
@@ -153,7 +157,7 @@ TEST(FixedArrayFieldTest, ConvertInPlaceAndBoundsCheck)
     EXPECT_EQ(p1, 20);
     EXPECT_EQ(v1, 200u);
 
-#ifndef WIRE_DISABLE_RUNTIME_BOUNDS_CHECK
+
     // 缓冲区不足 12 字节拦截（仅 11 字节）
     std::array<std::byte, 11> short_buf {};
     const std::byte* rp = short_buf.data();
@@ -161,9 +165,6 @@ TEST(FixedArrayFieldTest, ConvertInPlaceAndBoundsCheck)
     DepthSnapshotMsg dst {};
     EXPECT_FALSE(LevelsField::deserialize(rp, re, dst));
     EXPECT_EQ(rp, short_buf.data());
-#else
-    SUCCEED();
-#endif
 
 }
 

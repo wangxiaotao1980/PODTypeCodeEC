@@ -2,7 +2,12 @@
  * @file    UnitTestCodeECForEnum.cpp 2026-11-25 08:31:23
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PODTypeCodeEC.hpp"
+#include "ForFieldInteger.hpp"
+#include "ForFieldEnum.hpp"
+#include "ForFieldPadding.hpp"
+#include "PodCodeEC.hpp"
+
+
 #include <array>
 
 #include "gmock/gmock.h"

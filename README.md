@@ -1,69 +1,83 @@
-# PODTypeCodeEC— 现代 C++20 零开销声明式二进制序列化库
+# English Documentation
 
-**PODTypeCodeEC** 是一个基于 **C++20 Concepts、模板元编程与编译期反射** 的高性能二进制协议编解码库，专为低延迟网络通信、高频行情/交易网关、嵌入式总线及自定义二进制报文解析场景设计。
+## 1. Overview
 
-无需外部 IDL 代码生成器（如 `protoc`），直接通过成员变量指针声明式绑定 C++ 结构体与网络字节流布局，在开启 `-O2`/`-O3` 优化后生成的机器码与手写 `memcpy` + `bswap` 完全一致。
+**PODTypeCodeEC** is a header-only binary protocol serialization and deserialization library built with C++20 templates, Concepts, and compile-time schemas.
 
----
+It separates application data structures from their wire representation. Developers describe field order, width, byte order, padding, arrays, nested structures, and tagged unions through member pointers and field descriptors. No external IDL generator is required, and application structures do not need to be rearranged to match the wire layout.
 
-## 核心特性
+Typical use cases include:
 
-- **零成本抽象（Zero-Cost Abstraction）**
-  - 利用 C++17 折叠表达式（Fold Expressions）与 `if constexpr` 在编译期展开所有字段读写与字节序判断。
-  - 字节序与本机一致时编译期自动裁剪为空操作（No-Op）；不一致时在运行期直接派发至编译器内置硬件指令（`__builtin_bswap*` / `_byteswap_*`），在 `constexpr` 上下文中自动切换为纯标准位运算。
-- **内存安全与零未定义行为（UB-Free）**
-  - **无非对齐访存风险**：底层全部采用 `std::memcpy` 读写，彻底规避网络报文奇数偏移指针强转引发的 `SIGBUS` 硬件异常及 Strict Aliasing 规则违例。
-  - **有符号数与溢出防护**：字节翻转统一先转为无符号整数再移位；浮点数严格校验 IEEE 754（`is_iec559`）并通过 `std::bit_cast` 无损转换；缓冲区长度校验内置 `PTRDIFF_MAX` 与乘法溢出防御。
-- **零拷贝单字段随机访问（Zero-Copy Random Access）**
-  - 无需反序列化整包，直接通过 `Schema::get<Index>(ptr)`、`Schema::get_element<Index, ElemIdx>(ptr)` 或 `Schema::view<Index>(ptr)` 按编译期计算的精确偏移提取单个字段（适用于行情过滤、网关路由分发等场景）。
-- **丰富的协议字段建模能力**
-  - 支持 **整数/字符**、**强类型枚举**、**IEEE 754 浮点数**、**跨平台单字节位段（MSB/LSB 优先）**、**协议对齐填充（自动补零）**、**定长字节块与定长数组**、**任意层级嵌套结构体**、**定长槽位标签联合体（Tagged Union）** 以及 **包尾柔性变长数组（`T[]`）**。
-- **原地字节序转换（In-Place Endian Conversion）**
-  - 内置 `convert_in_place` 接口，支持直接在接收缓冲区上原地翻转字节序，省去额外目标结构体拷贝。
+-   Custom TCP/UDP binary messages;
+-   Market-data, trading, and gateway messages;
+-   Industrial and embedded communication protocols;
+-   Fixed-format binary data requiring explicit field offsets and byte order;
+-   Applications that inspect selected fields without decoding an entire message.
 
-------
+The project focuses on explicit wire-layout control, compile-time schema composition, and low-overhead codec paths. Actual performance depends on the compiler, optimization flags, target architecture, message layout, and selected policy. Repository benchmark results are observations, not universal performance guarantees.
 
-## 支持的字段描述符一览
+## 2. Key Features
 
-| 字段描述符                                   | 适用 C++ 成员类型                                            | 核心能力与说明                                               |
-| -------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------ |
-| **`FieldInteger<Ptr, Endian>`**              | 定长整数与字符（排除 `bool`）                                | 支持大端/小端编解码与零拷贝 `get()`                          |
-| **`FieldEnum<Ptr, Endian>`**                 | `enum` / `enum class`                                        | 自动萃取 `std::underlying_type_t` 进行安全转换               |
-| **`FieldFloat<Ptr, Endian>`**                | `float` / `double`                                           | 基于 IEEE 754 与 `std::bit_cast` 保留 `NaN`/`Inf` 完整比特位 |
-| **`Field8BitsPack<Order, Parts...>`**        | 位段组合（通过 Lambda/函数绑定）                             | 支持 `msb_first` / `lsb_first` 与 `BitPadding<W>`，规避原生位域 UB |
-| **`FieldPadding<N>`**                        | 无（协议保留/填充字节）                                      | 序列化自动写入 `0x00`，反序列化跳过，逻辑索引自动忽略填充字段 |
-| **`FixedBytesField<Ptr>`**                   | `char[N]` / `uint8_t[N]` / `std::array<std::byte, N>`        | 单次 `std::memcpy` 块拷贝极速路径，支持 `Schema::view<Index>()` |
-| **`FixedArrayFieldForBuiltin<Ptr, Endian>`** | 标量定长数组（`T[N]` / `std::array`）                        | 支持整组读取与编译期索引单元素访问 `get_element<Idx>()`      |
-| **`FixedArrayFieldForStruct<Ptr, Schema>`**  | 嵌套结构体定长数组                                           | 逐元素按子 `Schema` 编解码与原地转换                         |
-| **`FieldNested<Ptr, SubSchema>`**            | 嵌套子结构体                                                 | 编译期禁止嵌套变长 Schema，支持任意层级组合                  |
-| **`FieldUnion<Ptr, Selector, Cases...>`**    | `union`（搭配 `CaseBuiltin` / `CaseStruct` / `CaseArrayImpl`） | 编译期计算最大槽位尺寸，短分支序列化自动尾部清零             |
-| **`VariableArrayFieldForBuiltin / Struct`**  | 尾部柔性数组 `T[]` / `T[0]`                                  | 必须位于 `Schema` 最后一位，根据前置长度字段动态计算总字节数 |
+-   **Header-only:** no separately built runtime library is required.
+-   **Declarative schemas:** describe wire formats using member pointers and field descriptors.
+-   **Compile-time layout:** calculate fixed field sizes, logical indices, and offsets.
+-   **Explicit endianness:** select big-endian or little-endian encoding per field.
+-   **Unaligned-safe access:** basic integer and floating-point codecs use `std::memcpy`.
+-   **Random access:** read selected fields with `get`, `get_element`, and `view`.
+-   **Composite fields:** fixed arrays, nested structures, tagged unions, and trailing variable arrays.
+-   **Execution policies:** select bounds-checking and value-checking behavior at compile time.
 
-------
+## 3. Supported Field Descriptors
 
-## 快速上手
+| Descriptor                               | Purpose                                                      |
+| ---------------------------------------- | ------------------------------------------------------------ |
+| `FieldInteger<Ptr, Endian>`              | 1-, 2-, 4-, and 8-byte integers or characters; excludes `bool` |
+| `FieldEnum<Ptr, Endian>`                 | `enum` / `enum class`, encoded using the underlying integer type |
+| `FieldFloat<Ptr, Endian>`                | IEEE 754 `float` and `double`                                |
+| `Field8BitsPack<Order, Parts...>`        | Single-byte bit packing; MSB-first/LSB-first                 |
+| `FieldPadding<N>`                        | Reserved wire bytes; writes zeros during serialization and skips during decoding |
+| `FixedBytesField<Ptr>`                   | Fixed arrays of one-byte elements, copied as a contiguous block |
+| `FixedArrayFieldForBuiltin<Ptr, Endian>` | Fixed arrays of built-in scalar types                        |
+| `FixedArrayFieldForStruct<Ptr, Schema>`  | Fixed arrays of structures                                   |
+| `FieldNested<Ptr, SubSchema>`            | Fixed-size nested structures                                 |
+| `FieldUnion<Ptr, Selector, Cases...>`    | Fixed-slot tagged unions                                     |
+| `VariableArrayFieldForBuiltin`           | Trailing flexible arrays of built-in types                   |
+| `VariableArrayFieldForStruct`            | Trailing flexible arrays of structures                       |
 
-1. 定义协议结构体与 Schema
+`PodCodeEC.hpp` provides `Schema` but does not include every field descriptor. Include the corresponding header for each descriptor used by your schema.
 
-```cpp
+## 4. Quick Start
+
+### 4.1 Define an Application Structure
+
+``` cpp
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include "PODTypeCodeEC.hpp"
+#include <span>
 
-enum class Side : uint8_t { Buy = 1, Sell = 2 };
+#include "PodCodeEC.hpp"
+#include "ForFieldInteger.hpp"
+#include "ForFieldEnum.hpp"
+#include "ForFieldFloat.hpp"
+#include "ForFixedBytesField.hpp"
 
-struct OrderMsg {
-    uint16_t msg_type;     // 逻辑索引 0, 偏移 0 (2B, 大端)
-    Side     side;         // 逻辑索引 1, 偏移 2 (1B)
-                           // [FieldPadding<1>], 偏移 3 (1B, 逻辑索引自动跳过)
-    char     symbol[4];    // 逻辑索引 2, 偏移 4 (4B, 块拷贝)
-    double   price;        // 逻辑索引 3, 偏移 8 (8B, 大端)
-    uint32_t flags;        // 逻辑索引 4, 偏移 16 (4B, 小端)
+enum class Side : std::uint8_t { Buy = 1, Sell = 2 };
+
+struct OrderMsg
+{
+    std::uint16_t msg_type{};
+    Side side{};
+    char symbol[4]{};
+    double price{};
+    std::uint32_t flags{};
 };
+```
 
+### 4.2 Define the Wire Schema
+
+``` cpp
 using OrderSchema = Schema<
     FieldInteger<&OrderMsg::msg_type, std::endian::big>,
     FieldEnum<&OrderMsg::side, std::endian::big>,
@@ -74,76 +88,257 @@ using OrderSchema = Schema<
 >;
 
 static_assert(OrderSchema::size == 20);
-static_assert(OrderSchema::field_count == 5); // 逻辑字段数不含 FieldPadding
+static_assert(OrderSchema::field_count == 5);
+static_assert(OrderSchema::offset<0>() == 0);
+static_assert(OrderSchema::offset<1>() == 2);
+static_assert(OrderSchema::offset<2>() == 4);
+static_assert(OrderSchema::offset<3>() == 8);
+static_assert(OrderSchema::offset<4>() == 16);
 ```
 
-2. 序列化、反序列化与零拷贝随机访问
+`FieldPadding<1>` does not bind to an application member. It occupies one wire byte but is excluded from `field_count`, so logical field indices skip padding descriptors.
 
-```cpp
-void example() {
-    OrderMsg src{
-        .msg_type = 0x0102,
-        .side     = Side::Buy,
-        .symbol   = {'A', 'A', 'P', 'L'},
-        .price    = 248.75,
-        .flags    = 0x0000001F
-    };
+### 4.3 Serialize and Deserialize
 
-    // 1. 序列化（Serialization）
-    alignas(64) std::array<std::byte, OrderSchema::size> buffer{};
-    std::byte* wp       = buffer.data();
-    const std::byte* we = buffer.data() + buffer.size();
-    bool ok = OrderSchema::serialize(wp, we, src);
+``` cpp
+OrderMsg src{
+    .msg_type = 0x0102,
+    .side = Side::Buy,
+    .symbol = {'A', 'A', 'P', 'L'},
+    .price = 248.75,
+    .flags = 0x0000001F
+};
 
-    // 2. 零拷贝单字段读取（无需解包整条消息）
-    double price = OrderSchema::get<3>(buffer.data());             // 直接读取 offset 8 处的 price
-    auto sym_span = OrderSchema::view<2>(buffer.data());           // 返回 std::span<const std::byte, 4>
-    double safe_price = OrderSchema::get<3>(std::span{buffer});    // 带边界校验的 span 重载
+std::array<std::byte, OrderSchema::size> buffer{};
 
-    // 3. 完整反序列化（Deserialization）
-    OrderMsg dst{};
-    const std::byte* rp = buffer.data();
-    const std::byte* re = buffer.data() + buffer.size();
-    ok = OrderSchema::deserialize(rp, re, dst);
-}
+std::byte* write_p = buffer.data();
+const std::byte* write_end = buffer.data() + buffer.size();
+
+bool ok = OrderSchema::serialize(src, write_p, write_end);
+
+OrderMsg dst{};
+const std::byte* read_p = buffer.data();
+const std::byte* read_end = buffer.data() + buffer.size();
+
+ok = OrderSchema::deserialize(read_p, read_end, dst);
 ```
 
-------
+### 4.4 Random Access
 
-## 集成与构建要求
+``` cpp
+// Raw-pointer overload: the caller must ensure that the field range is readable.
+double price = OrderSchema::get<3>(buffer.data());
 
-- **编译器要求**：支持 **C++20** 及以上标准的现代编译器（GCC 11+、Clang 14+、MSVC 19.29+），依赖标准库 `<bit>`、`<concepts>`、`<span>`、`<type_traits>`。
-- **Header-Only 集成**：纯头文件实现，无任何第三方运行期依赖。
-- **测试与基准构建**：
-  - 单元测试基于 **GoogleTest**，覆盖边界条件、恶意超长字段溢出防御（`SIZE_MAX`）、非对齐内存访问及特殊浮点值（`NaN`/`Inf`）。
-  - 性能测试基于 **Google Benchmark**（建议编译选项：`-std=c++20 -O3 -march=native -DNDEBUG`）。
+// Span overload: performs a field-range check with CheckedPolicy.
+double checked_price =
+    OrderSchema::get<3>(std::span<const std::byte>{buffer});
 
-------
-
-## 性能表现
-
-在 x86-64（`-O3 -march=native`）环境下针对 48 字节混合协议报文实测：
-
-- **整包序列化 / 反序列化**：单次耗时 **3.0 – 4.0 ns** 与手写 `memcpy` + `bswap` 汇编指令完全一致。
-- **单字段零拷贝读取（`Schema::get`）**：单次耗时 **~0.3ns**左右，比整包解码快 **10～13 倍**。
-
-以下是一次benchmark的典型结果
-
-```
-CPU Caches:
-  L1 Data 32 KiB (x6)
-  L1 Instruction 32 KiB (x6)
-  L2 Unified 256 KiB (x6)
-  L3 Unified 12288 KiB (x1)
-Load Average: 0.13, 0.06, 0.04
----------------------------------------------------------------------------------------------------
-Benchmark                                        Time             CPU   Iterations bytes_per_second
----------------------------------------------------------------------------------------------------
-BenchMark_Schema_Serialize                    3.96 ns         3.96 ns    195859584      11.2958Gi/s
-BenchMark_Handwritten_Serialize               3.91 ns         3.91 ns    179873030      11.4275Gi/s
-BenchMark_Schema_Deserialize                  2.78 ns         2.78 ns    259021343      16.1043Gi/s
-BenchMark_Handwritten_Deserialize             2.30 ns         2.46 ns    294773208      18.1603Gi/s
-BenchMark_Schema_ConvertInPlace               2.29 ns         2.46 ns    291746897      18.2058Gi/s
-BenchMark_Schema_ZeroCopyGetSingleField      0.292 ns        0.312 ns   2179402837       143.07Gi/s
+// FixedBytesField::view returns a read-only view into the original buffer.
+auto symbol_view = OrderSchema::view<2>(buffer.data());
 ```
 
+Use `Schema::get_element<Index, ElementIndex>()` for array elements. For variable-length arrays, use the overload accepting a `std::span<const std::byte>` covering the complete message.
+
+The raw-pointer random-access overload does not carry a buffer length. The caller must ensure that the requested field is readable. Prefer the
+`std::span` overload when bounds checking is required.
+
+## 5. Schema and Field Behavior
+
+-   `Schema::size`: fixed wire size; excludes the trailing variable-array payload.
+-   `Schema::field_count`: logical field count; excludes `FieldPadding`.
+-   `Schema::physical_field_count`: total number of descriptors, including padding.
+-   `Schema::offset<Index>()`: compile-time wire offset of a logical field.
+-   `Schema::serialized_size(msg)`: total size of the fixed portion plus trailing variable payload.
+-   `Schema::get<Index>()`: reads one field.
+-   `Schema::get_element<Index, ElementIndex>()`: reads one array element.
+-   `Schema::view<Index>()`: returns a fixed-size read-only byte view for `FixedBytesField`.
+-   `Schema::convert_in_place()`: converts byte order in place according to field descriptors.
+
+A schema can contain at most one variable-length array field, and it must be the final physical field. `FieldNested` requires a fixed-size sub-schema.
+
+## 6. Execution Policies
+
+| Policy            | `check_bounds` | `check_values` | Intended use                          |
+| ----------------- | -------------- | -------------- | ------------------------------------- |
+| `CheckedPolicy`   | `true`         | `true`         | Default preferred for external input  |
+| `FastPolicy`      | `false`        | `true`         | Caller guarantees valid buffer ranges |
+| `UncheckedPolicy` | `false`        | `false`        | Trusted internal data only            |
+
+Example:
+
+``` cpp
+OrderSchema::serialize<CheckedPolicy>(src, write_p, write_end);
+OrderSchema::deserialize<FastPolicy>(read_p, read_end, dst);
+```
+
+If omitted, the Policy defaults to `CheckedPolicy`. `FastPolicy` and `UncheckedPolicy` skip bounds checks; callers must guarantee valid
+buffer ranges before using them.
+
+**Safety note:** Error propagation and policy behavior in some composite descriptors still need further review. In particular, do not assume that
+Tagged Union branch matching and bit-field value validation behave identically across all policies based solely on the policy names. Use
+`CheckedPolicy` for untrusted network data and review the limitations below.
+
+## 7. Tagged Unions
+
+`FieldUnion<UnionPtr, Selector, Cases...>` selects a branch using `Selector(msg)`. Current Case descriptors include:
+
+-   `CaseBuiltin<Tag, UnionMemberPtr, Endian>`
+-   `CaseStruct<Tag, UnionMemberPtr, Schema>`
+-   `CaseArrayImpl` and convenience aliases provided by the source, such as `CaseBuiltinArray`.
+
+The Union wire slot size is the maximum size among all Cases. When a shorter branch is serialized, the remaining bytes in the fixed slot are zero-filled.
+
+**Current limitation:** `FieldUnion::convert_in_place()` has no access to the enclosing message's tag. It currently skips the Union's fixed-size slot and does not convert the active branch payload. Do not rely on the current `Schema::convert_in_place()` to convert Union payloads automatically.
+
+## 8. Trailing Variable-Length Arrays and Safety
+
+The current variable-array descriptors are based on trailing flexible-array members:
+
+``` cpp
+struct FlexiblePacket
+{
+    std::uint32_t count;
+    std::uint32_t data[];
+};
+
+using FlexiblePacketSchema = Schema<
+    FieldInteger<&FlexiblePacket::count, std::endian::big>,
+    VariableArrayFieldForBuiltin<
+        &FlexiblePacket::data,
+        [](const FlexiblePacket& msg) { return msg.count; },
+        std::endian::big
+    >
+>;
+```
+
+Trailing `T[]` / `T[0]` members are compiler extensions, not standard C++20 array members. Verify compiler support and ensure that the destination object has sufficient trailing storage and valid element object lifetimes.
+
+The current `VariableArrayFieldImpl::deserialize()` writes to the destination flexible array according to Count, but its interface does
+not accept a separate destination-capacity argument. Therefore, checking the input byte range with `CheckedPolicy` **does not** check destination-array capacity. Never use an untrusted external Count to write into a destination buffer whose capacity has not been established.
+
+`Schema::get<Index>(std::span<const std::byte>)` returns a `std::vector` for a variable-length array. This is an owning result, not a zero-copy
+view.
+
+## 9. In-Place Endian Conversion
+
+``` cpp
+std::byte* p = buffer.data();
+const std::byte* end = buffer.data() + buffer.size();
+
+bool ok = OrderSchema::convert_in_place(p, end);
+```
+
+This operation modifies the original buffer. Ensure that the buffer is in the expected byte order before calling it; repeated conversion changes the byte order again. Single-byte fields and padding only advance the cursor.
+
+The current `FieldUnion::convert_in_place()` does not parse the tag or convert the active branch. Handle Union payloads requiring conversion explicitly.
+
+## 10. Build and Test
+
+### Requirements
+
+-   A C++20 compiler;
+-   CMake 3.28.3 or later;
+-   GoogleTest;
+-   Google Benchmark.
+
+The current CMake configuration calls both `find_package(GTest REQUIRED)` and `find_package(benchmark REQUIRED)` during configuration.
+
+### Build
+
+``` bash
+git clone https://github.com/wangxiaotao1980/PODTypeCodeEC.git
+cd PODTypeCodeEC
+
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+```
+
+### Run Unit Tests
+
+``` bash
+./build/PODCodeECUnitTest
+```
+
+Typical path with a multi-configuration generator on Windows:
+
+``` powershell
+.\build\Release\PODCodeECUnitTest.exe
+```
+
+### Run Benchmarks
+
+``` bash
+./build/PODCodeECBenchMark
+```
+
+On Windows:
+
+``` powershell
+.\build\Release\PODCodeECBenchMark.exe
+```
+
+Google Benchmark filters can be used:
+
+``` bash
+./build/PODCodeECBenchMark --benchmark_filter=Serialize
+```
+
+## 11. Benchmark Reference
+
+A sample result recorded in the repository is shown below. The test
+message is a 48-byte mixed-field market-data structure. The Schema
+benchmark paths use `UncheckedPolicy` in the benchmark source.
+
+
+
+| Benchmark          | Schema   | Hand-written |
+| ------------------ | -------- | ------------ |
+| Serialize          | 3.96 ns  | 3.91 ns      |
+| Deserialize        | 2.78 ns  | 2.30 ns      |
+| ConvertInPlace     | 2.29 ns  | ---          |
+| Single-field `get` | 0.292 ns | ---          |
+
+These values are not performance guarantees across CPUs, compilers, or protocol layouts. The original record does not fully specify the CPU model, compiler version, or all runtime parameters. Reproductions should record hardware, compiler, optimization flags, Policy, message size, and benchmark command.
+
+The single-field `get` benchmark reads one field; it is not equivalent to whole-message decoding throughput. Comparisons with other libraries should use the same wire layout, validation policy, optimization level, and measurement method.
+
+## 12. Current Limitations and Future Work
+
+The following are limitations of the current implementation and possible
+future improvements, not existing features:
+
+1.  **Flexible-array capacity:** The trailing variable-array API has no separate destination-capacity argument and relies on compiler extensions for `T[]` / `T[0]`. A standard C++ interface based on `std::span<T>` could address this.
+2.  **Union in-place conversion:** The current `FieldUnion::convert_in_place()` skips the fixed slot and does not convert the active branch based on its tag.
+3.  **Policy consistency:** Error propagation and validation behavior across composite fields need a unified review.
+4.  **Bit-field range validation:** The current `BitsPart::encode()` check condition uses `CheckedPolicy`; it should be reconciled with the Policy template parameter.
+5.  **Variable-length arithmetic:** Element-count conversion, multiplication overflow, and total-size addition should use a consistent set of checks.
+6.  **Bulk array optimization:** Bulk processing may be added for fixed-size scalar arrays when object representation, endianness, and validation requirements permit it.
+7.  **Project integration:** Installation rules, exported CMake targets, cross-platform CI, fuzz testing, and sanitizer configurations can be added.
+
+## 13. Repository Layout
+
+``` text
+PODTypeCodeEC/
+├── include/
+│   ├── PodCodeEC.hpp
+│   ├── PodCodeECBase.hpp
+│   ├── ForFieldInteger.hpp
+│   ├── ForFieldEnum.hpp
+│   ├── ForFieldFloat.hpp
+│   ├── ForField8BitsPack.hpp
+│   ├── ForFieldPadding.hpp
+│   ├── ForFixedBytesField.hpp
+│   ├── ForFixedArrayField.hpp
+│   ├── ForFieldNested.hpp
+│   ├── ForFieldUnion.hpp
+│   └── ForVariableArrayField.hpp
+├── unittest/
+├── benchmark/
+├── CMakeLists.txt
+├── LICENSE
+└── README.md
+```
+
+## 14. License
+
+This project is distributed under the [MIT License](LICENSE).

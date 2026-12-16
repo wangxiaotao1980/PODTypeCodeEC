@@ -99,7 +99,7 @@ struct BitsPart
         bits = value;
 
 
-        if constexpr (CheckedPolicy::check_values == true)
+        if constexpr (Policy::check_values == true)
         {
             // Prevent out-of-range values (e.g., 0xFF passed to a 3-bit field) from overflowing
             // and corrupting adjacent bit-fields when shifted into place.

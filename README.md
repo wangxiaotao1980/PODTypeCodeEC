@@ -1,3 +1,7 @@
+<p align="center">   
+<a href="./README.md">English</a> | <a href="./README_ZH_CN.md">简体中文</a> 
+</p>
+
 # English Documentation
 
 ## 1. Overview

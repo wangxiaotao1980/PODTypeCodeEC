@@ -3,9 +3,10 @@
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
 #pragma once
-#include "PodCodeECBase.hpp"
+#include "CodeECBasic.hpp"
 
 #include <functional>
+#include <optional>
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
 /**
@@ -45,6 +46,7 @@ struct BitPadding
         bits = 0;
         return true;
     }
+
     /**
      * @brief Discards decoded padding bits.
      *
@@ -96,8 +98,7 @@ struct BitsPart
         static_assert(sizeof(T) * 8 >= Width, "BitsPart width exceeds getter return type");
 
         const T value = std::invoke(Getter, msg); // 同时兼容无捕获 Lambda、自由函数、成员函数指针以及成员变量指针。
-        bits = value;
-
+        bits          = value;
 
         if constexpr (Policy::check_values == true)
         {
@@ -112,6 +113,7 @@ struct BitsPart
 
         return true;
     }
+
     /**
      * @brief Writes a decoded @p Width-bit unsigned integer into @p msg.
      *
@@ -123,7 +125,7 @@ struct BitsPart
     static void decode(Msg& msg, std::uint8_t bits) noexcept(noexcept(std::invoke(Setter, msg, bits)))
     {
         using T = value_type<Msg>;
-        
+
         static_assert(std::is_same_v<T, uint8_t>, "BitsPart getter must return an uint8_t");
         static_assert(sizeof(T) * 8 >= Width, "BitsPart width exceeds getter return type");
 
@@ -145,10 +147,10 @@ struct BitsPart
 template <BitOrder Order, typename... Parts>
 struct Field8BitsPack
 {
-    static constexpr std::size_t bit_count = 8; // 一个字节8位
-    static constexpr std::size_t size      = 1;
-    static constexpr std::size_t used_bits = (Parts::width + ... + std::size_t { 0 });
-
+    static constexpr FieldKind   field_kind = FieldKind::BitsPackForOneByte;
+    static constexpr std::size_t bit_count  = 8; // 一个字节8位
+    static constexpr std::size_t size       = 1;
+    static constexpr std::size_t used_bits  = (Parts::width + ... + std::size_t { 0 });
 
     static_assert(sizeof...(Parts) > 0, "Field8BitsPack needs at least one BitPart");
     static_assert(sizeof...(Parts) <= bit_count, "Field8BitsPack needs at most 8 BitParts");
@@ -162,10 +164,23 @@ struct Field8BitsPack
      * @return The raw 8-bit unsigned integer value.
      */
     template <WirePolicy Policy = CheckedPolicy>
-    [[nodiscard]] static uint8_t get(const std::byte* raw_ptr) noexcept
+    static inline uint8_t get(std::span<const std::byte> sp) noexcept
     {
         uint8_t value {};
-        std::memcpy(&value, raw_ptr, size);
+        std::memcpy(&value, sp.data(), size);
+        return value;
+    }
+
+    template <WirePolicy Policy = CheckedPolicy>
+    static inline std::optional<uint8_t> try_get(std::span<const std::byte> sp) noexcept
+    {
+        if (!wire_check_bounds<CheckedPolicy>(sp, size)) [[unlikely]]
+        {
+            return false;
+        }
+
+        uint8_t value {};
+        std::memcpy(&value, sp.data(), size);
         return value;
     }
 
@@ -182,23 +197,24 @@ struct Field8BitsPack
      *         If `Policy::check_bounds` is `false`, skips bounds verification and returns `true`.
      */
     template <WirePolicy Policy = CheckedPolicy, typename Msg>
-    static bool deserialize(const std::byte*& p, const std::byte* end, Msg& msg)
+    static bool deserialize(std::span<const std::byte>& sp, Msg& msg) noexcept
     {
-        if (!wire_check_bounds<Policy>(p, end, size))[[unlikely]]
+        if (!wire_check_bounds<Policy>(sp, size))[[unlikely]]
         {
             return false;
         }
 
         uint8_t value {};
-        std::memcpy(&value, p, sizeof(uint8_t));
-        p += 1u;
+        std::memcpy(&value, sp.data(), sizeof(uint8_t));
+        sp = sp.subspan(1);
 
         std::size_t consumed = 0;
         ([&]
         {
             constexpr std::size_t width = Parts::width;
             const std::size_t     shift = (Order == BitOrder::msb_first) ? (bit_count - consumed - width) : consumed;
-            constexpr uint8_t     mask  = (width == bit_count) ? ~uint8_t { 0 } : static_cast<uint8_t>(~uint8_t { 0 } >> (bit_count - width));
+            constexpr uint8_t     mask  = static_cast<std::uint8_t>((1u << width) - 1u);
+            //constexpr uint8_t     mask  = (width == bit_count) ? ~uint8_t { 0 } : static_cast<uint8_t>(~uint8_t { 0 } >> (bit_count - width));
             Parts::decode(msg, static_cast<std::uint8_t>((value >> shift) & mask));
             consumed += width;
         }(), ...);
@@ -224,9 +240,9 @@ struct Field8BitsPack
      *         - `check_bounds == false` and `check_values == false`: Packs and writes the byte unconditionally and returns `true`.
      */
     template <WirePolicy Policy = CheckedPolicy, typename Msg>
-    static bool serialize(const Msg& msg, std::byte*& p, const std::byte* end)
+    static bool serialize(const Msg& msg, std::span<std::byte>& sp)  noexcept
     {
-        if (!wire_check_bounds<Policy>(p, end, size)) [[unlikely]]
+        if (!wire_check_bounds<Policy>(sp, size)) [[unlikely]]
         {
             return false;
         }
@@ -235,24 +251,24 @@ struct Field8BitsPack
         std::size_t consumed = 0;
         if constexpr (Policy::check_values == true)
         {
-            bool        valid = true;
+            bool valid = true;
             ([&]
-             {
-                 if (!valid)
-                 {
-                     return;
-                 }
-                 std::uint8_t bits {};
-                 if (!(Parts::template encode<Policy>(msg, bits)))
-                 {
-                     valid = false;
-                     return;
-                 }
-                 constexpr std::size_t width = Parts::width;
-                 const std::size_t     shift = (Order == BitOrder::msb_first) ? (bit_count - consumed - width) : consumed;
-                 value |= static_cast<uint8_t>(bits << shift);
-                 consumed += width;
-             }(), ...);
+            {
+                if (!valid)
+                {
+                    return;
+                }
+                std::uint8_t bits {};
+                if (!(Parts::template encode<Policy>(msg, bits)))
+                {
+                    valid = false;
+                    return;
+                }
+                constexpr std::size_t width = Parts::width;
+                const std::size_t     shift = (Order == BitOrder::msb_first) ? (bit_count - consumed - width) : consumed;
+                value                       |= static_cast<uint8_t>(bits << shift);
+                consumed                    += width;
+            }(), ...);
 
             if (!valid)
             {
@@ -262,42 +278,18 @@ struct Field8BitsPack
         else
         {
             ([&]
-             {
-                 std::uint8_t bits {};
-                 Parts::template encode<Policy>(msg, bits);
-                 constexpr std::size_t width = Parts::width;
-                 const std::size_t     shift = (Order == BitOrder::msb_first) ? (bit_count - consumed - width) : consumed;
-                 value |= static_cast<uint8_t>(bits << shift);
-                 consumed += width;
-             }(), ...);
+            {
+                std::uint8_t bits {};
+                Parts::template encode<Policy>(msg, bits);
+                constexpr std::size_t width = Parts::width;
+                const std::size_t     shift = (Order == BitOrder::msb_first) ? (bit_count - consumed - width) : consumed;
+                value                       |= static_cast<uint8_t>(bits << shift);
+                consumed                    += width;
+            }(), ...);
         }
 
-        std::memcpy(p, &value, sizeof(uint8_t));
-        p += 1u;
-        return true;
-    }
-
-    /**
-     * @brief Performs an in-place endianness conversion for a single-byte bit pack.
-     *
-     * Since a single byte has no endianness variation, this only verifies buffer bounds
-     * (when `Policy::check_bounds` is enabled) and advances the cursor by 1 byte.
-     *
-     * @tparam Policy Validation policy satisfying `WirePolicy` (defaults to `CheckedPolicy`).
-     * @param[in,out] p Current buffer cursor; advances by 1 byte on success.
-     * @param[in] end Past-the-end sentinel pointer marking the end of the buffer.
-     * @return If `Policy::check_bounds` is `true`, returns `true` when at least 1 byte remains, and `false` otherwise.
-     *         If `Policy::check_bounds` is `false`, unconditionally returns `true`.
-     */
-    template <WirePolicy Policy = CheckedPolicy>
-    static bool convert_in_place(std::byte*& p, const std::byte* end)
-    {
-        if (!wire_check_bounds<Policy>(p, end, size)) [[unlikely]]
-        {
-            return false;
-        }
-
-        p += size;
+        std::memcpy(sp.data(), &value, sizeof(uint8_t));
+        sp = sp.subspan(1);
         return true;
     }
 };

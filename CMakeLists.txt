@@ -11,46 +11,35 @@ find_package(GTest REQUIRED)
 find_package(benchmark REQUIRED)
 
 set(PODCodeECUnitTest_SRC
-        unittest/ArrayTraitsTest.cpp
-        unittest/BuiltinTypeCodecTest.cpp
-        unittest/ByteSwapIntegralTest.cpp
-        unittest/ConvertEndianInplaceTest.cpp
-        unittest/FeildUnionTest.cpp
-        unittest/Field8BitsPackTest.cpp
-        unittest/FieldEnumTest.cpp
-        unittest/FieldFloatTest.cpp
-        unittest/FieldIntegerTest.cpp
-        unittest/FieldNestedTest.cpp
-        unittest/FieldPaddingTest.cpp
-        unittest/FixedArrayFieldTest.cpp
-        unittest/FixedBytesFieldTest.cpp
-        unittest/FloatBitsTraitsTest.cpp
-        unittest/IsFixedArrayTest.cpp
-        unittest/IsVariableArrayFieldTest.cpp
-        unittest/MemberTraitsTest.cpp
         unittest/PODCodeECUnitTest.Main.cpp
-        unittest/ReadIntegralTest.cpp
+        unittest/BuiltinTypeCodecTest.cpp
+        unittest/CodeECForBuiltinIntegral.cpp
+        unittest/CodeECForEnum.cpp
+        unittest/CodeECForFixedArrayEnum.cpp
+        unittest/CodeECForFixedArrayFloat.cpp
+        unittest/CodeECForFixedArrayInteger.cpp
+        unittest/CodeECForFixedArrayStruct.cpp
+        unittest/CodeECForFixedBytesField.cpp
+        unittest/CodeECForFlexibleArrayInteger.cpp
+        unittest/CodeECForFlexibleArrayStruct.cpp
+        unittest/CodeECForIntegerWithPadding.cpp
+        unittest/CodeECForMarket.cpp
+        unittest/CodeECForNested.cpp
+        unittest/CodeECForTCP8Bits.cpp
+        unittest/CodeECForUnionBuiltin.cpp
+        unittest/CodeECForUnionStruct.cpp
+        unittest/Field8BitsPackTest.cpp
+        unittest/FieldBuiltinTypeForArrayFloatTest.cpp
+        unittest/FieldBuiltinTypeForArrayIntegerTest.cpp
+        unittest/FieldBuiltinTypeForEnumTest.cpp
+        unittest/FieldBuiltinTypeForFloatTest.cpp
+        unittest/FieldBuiltInTypeForIntegerTest.cpp
+        unittest/FieldBuiltinTypeForVariableArrayTest.cpp
+        unittest/FieldStructNestedTest.cpp
+        unittest/FieldUnionCaseForBuiltinTest.cpp
+        unittest/FieldUnionCaseForStructTest.cpp
         unittest/StructTypeCodecTest.cpp
-        unittest/UniteTestCodeECForFlexibleArrayInteger.cpp
-        unittest/UniteTestCodeECForFlexibleArrayStruct.cpp
-        unittest/UniteTestCodeECForIP.cpp
-        unittest/UniteTestCodeECForTCP8Bits.cpp
-        unittest/UnitTestCodeECForEnum.cpp
-        unittest/UnitTestCodeECForFixedArrayEnum.cpp
-        unittest/UnitTestCodeECForFixedArrayFloat.cpp
-        unittest/UnitTestCodeECForFixedArrayInteger.cpp
-        unittest/UnitTestCodeECForFixedArrayStruct.cpp
-        unittest/UnitTestCodeECForFixedBytesField.cpp
-        unittest/UnitTestCodeECForFloat.cpp
-        unittest/UnitTestCodeECForInteger.cpp
-        unittest/UnitTestCodeECForIntegerWithAlign.cpp
-        unittest/UnitTestCodeECForMarket.cpp
-        unittest/UnitTestCodeECForNested.cpp
-        unittest/UnitTestCodeECForUnionBuiltin.cpp
-        unittest/UnitTestCodeECForUnionStruct.cpp
-        unittest/VariableArrayFieldTest.cpp
-        unittest/WireHasBytesTest.cpp
-        unittest/WriteIntegralTest.cpp
+        unittest/TraitAndConceptTest.cpp
 )
 
 add_executable(PODCodeECUnitTest ${PODCodeECUnitTest_SRC})

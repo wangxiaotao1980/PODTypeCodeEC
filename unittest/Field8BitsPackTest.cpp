@@ -96,23 +96,26 @@ TEST(Field8BitsPackTest, MsbFirstSerializeAndDeserialize)
     const TcpFlagsMsg src { .version = 0x0A, .ack = true, .priority = 0x03 };
 
     std::array<std::byte, 1> buf {};
-    std::byte*               wp = buf.data();
-    const std::byte*         we = buf.data() + buf.size();
+    {
+        std::span<std::byte> sp { buf };
 
-    ASSERT_TRUE(MsbFlagsField::serialize<UncheckedPolicy>(src, wp, we));
-    EXPECT_EQ(wp, we);
-    EXPECT_EQ(MsbFlagsField::get(buf.data()), 0xAB);
+        ASSERT_TRUE(MsbFlagsField::serialize<UncheckedPolicy>(src, sp));
+        EXPECT_TRUE(sp.empty());
+    }
 
-    // 故意将 BitPadding<1> 对应的 bit 2 置为 1（0xAB | 0x04 = 0xAF），验证反序列化时自动忽略保留位
-    buf[0]              = std::byte { 0xAF };
-    const std::byte* rp = buf.data();
-    TcpFlagsMsg      dst {};
-    ASSERT_TRUE(MsbFlagsField::deserialize(rp, we, dst));
-    EXPECT_EQ(rp, we);
+    EXPECT_EQ(MsbFlagsField::get(std::span<std::byte>{buf}), 0xAB);
+    {
+        // 故意将 BitPadding<1> 对应的 bit 2 置为 1（0xAB | 0x04 = 0xAF），验证反序列化时自动忽略保留位
+        buf[0] = std::byte { 0xAF };
+        std::span<const std::byte> sp { buf };
+        TcpFlagsMsg                dst {};
+        ASSERT_TRUE(MsbFlagsField::deserialize(sp, dst));
+        EXPECT_TRUE(sp.empty());
 
-    EXPECT_EQ(dst.version, 0x0A);
-    EXPECT_TRUE(dst.ack);
-    EXPECT_EQ(dst.priority, 0x03);
+        EXPECT_EQ(dst.version, 0x0A);
+        EXPECT_TRUE(dst.ack);
+        EXPECT_EQ(dst.priority, 0x03);
+    }
 }
 
 // 3. LSB 优先位序（lsb_first）编码与解码验证
@@ -123,19 +126,22 @@ TEST(Field8BitsPackTest, LsbFirstSerializeAndDeserialize)
     const TcpFlagsMsg src { .version = 0x05, .ack = true, .priority = 0x02 };
 
     std::array<std::byte, 1> buf {};
-    std::byte*               wp = buf.data();
-    const std::byte*         we = buf.data() + buf.size();
 
-    ASSERT_TRUE(LsbFlagsField::serialize(src, wp, we));
-    EXPECT_EQ(LsbFlagsField::get(buf.data()), 0x95);
+    {
+        std::span<std::byte> sp { buf };
 
-    const std::byte* rp = buf.data();
-    TcpFlagsMsg      dst {};
-    ASSERT_TRUE(LsbFlagsField::deserialize(rp, we, dst));
+        ASSERT_TRUE(LsbFlagsField::serialize(src, sp));
+        EXPECT_EQ(LsbFlagsField::get(std::span<std::byte>{ buf }), 0x95);
+    }
+    {
+        std::span<const std::byte> sp { buf };
+        TcpFlagsMsg                dst {};
+        ASSERT_TRUE(LsbFlagsField::deserialize(sp, dst));
 
-    EXPECT_EQ(dst.version, 0x05);
-    EXPECT_TRUE(dst.ack);
-    EXPECT_EQ(dst.priority, 0x02);
+        EXPECT_EQ(dst.version, 0x05);
+        EXPECT_TRUE(dst.ack);
+        EXPECT_EQ(dst.priority, 0x02);
+    }
 }
 
 // 4. 不足 8 位（部分填充）的位段打包测试
@@ -170,17 +176,20 @@ TEST(Field8BitsPackTest, PartialByteBitsPack)
     // hi = 0b101 (bit7..5), lo = 0b11 (bit4..3), 低3位为0 -> 0b10111000 = 0xB8
     const Nibbles            src { .hi = 0b101, .lo = 0b11 };
     std::array<std::byte, 1> buf {};
-    std::byte*               wp = buf.data();
-    const std::byte*         we = buf.data() + buf.size();
+    {
+        std::span<std::byte> sp { buf };
 
-    ASSERT_TRUE(PartialMsb::serialize(src, wp, we));
-    EXPECT_EQ(PartialMsb::get(buf.data()), 0xB8);
+        ASSERT_TRUE(PartialMsb::serialize(src, sp));
+        EXPECT_EQ(PartialMsb::get(std::span<std::byte> { buf }), 0xB8);
+    }
 
-    const std::byte* rp = buf.data();
-    Nibbles          dst {};
-    ASSERT_TRUE(PartialMsb::deserialize(rp, we, dst));
-    EXPECT_EQ(dst.hi, 0b101);
-    EXPECT_EQ(dst.lo, 0b11);
+    {
+        std::span<const std::byte> sp { buf };
+        Nibbles                    dst {};
+        ASSERT_TRUE(PartialMsb::deserialize(sp, dst));
+        EXPECT_EQ(dst.hi, 0b101);
+        EXPECT_EQ(dst.lo, 0b11);
+    }
 }
 
 // 5. Debug 越界值拦截与空缓冲区安全校验
@@ -188,16 +197,16 @@ TEST(Field8BitsPackTest, OutOfRangeAndEmptyBufferChecks)
 {
     // 1) 空缓冲区边界拦截
     std::array<std::byte, 0> empty_buf {};
-    const std::byte*         rp = empty_buf.data();
-    const std::byte*         re = empty_buf.data();
     TcpFlagsMsg              msg {};
-    EXPECT_FALSE(MsbFlagsField::deserialize(rp, re, msg));
 
-    std::byte* wp = empty_buf.data();
-    EXPECT_FALSE(MsbFlagsField::serialize(msg, wp, re));
-
-    std::byte* cp = empty_buf.data();
-    EXPECT_FALSE(MsbFlagsField::convert_in_place(cp, re));
+    {
+        std::span<const std::byte> sp { empty_buf };
+        EXPECT_FALSE(MsbFlagsField::deserialize(sp, msg));
+    }
+    {
+        std::span<std::byte> sp { empty_buf };
+        EXPECT_FALSE(MsbFlagsField::serialize(msg, sp));
+    }
 
     using TempMsbFlagsField = Field8BitsPack<
         BitOrder::msb_first,
@@ -230,9 +239,11 @@ TEST(Field8BitsPackTest, OutOfRangeAndEmptyBufferChecks)
 
     const TcpFlagsMsg        invalid_msg { .version = 1, .ack = false, .priority = 3 };
     std::array<std::byte, 1> buf {};
-    std::byte*               p = buf.data();
-    EXPECT_FALSE(TempMsbFlagsField::serialize(invalid_msg, p, buf.data() + 1));
-    EXPECT_EQ(p, buf.data());
+    {
+        std::span<std::byte> sp { buf };
+        EXPECT_FALSE(TempMsbFlagsField::serialize(invalid_msg, sp));
+        EXPECT_EQ(sp.data(), buf.data());
+    }
 }
 
 //

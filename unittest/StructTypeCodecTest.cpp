@@ -2,7 +2,7 @@
  * @file    StructTypeCodecTest.cpp 2026-12-12 18:23:48
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PodCodeECBase.hpp"
+#include "CodeECBasic.hpp"
 #include "gmock/gmock.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
@@ -22,28 +22,28 @@ namespace
         static constexpr std::size_t size = 6; // 2 + 4 字节
 
         template<WirePolicy Policy = CheckedPolicy>
-        static bool deserialize(const std::byte*& p, const std::byte* /*end*/, SubHeader& val) noexcept
+        static bool deserialize(std::span<const std::byte>& sp, SubHeader& val) noexcept
         {
-            read_integral<std::endian::big>(p, val.tag);
-            read_integral<std::endian::big>(p, val.length);
+            if (sp.size() < 6)
+            {
+                return false;
+            }
+
+            read_integral_from_memory<std::endian::big>(sp, val.tag);
+            read_integral_from_memory<std::endian::big>(sp, val.length);
             return true;
         }
 
         template<WirePolicy Policy = CheckedPolicy>
-        static bool serialize(const SubHeader& val, std::byte*& p, const std::byte* /*end*/) noexcept
+        static bool serialize(const SubHeader& val, std::span<std::byte>& sp) noexcept
         {
-            write_integral<std::endian::big>(p, val.tag);
-            write_integral<std::endian::big>(p, val.length);
-            return true;
-        }
+            if (sp.size() < 6)
+            {
+                return false;
+            }
 
-        template<WirePolicy Policy = CheckedPolicy>
-        static bool convert_in_place(std::byte*& p, const std::byte* /*end*/) noexcept
-        {
-            auto* hdr = reinterpret_cast<SubHeader*>(p);
-            convert_endian_inplace<std::endian::big>(&hdr->tag);
-            convert_endian_inplace<std::endian::big>(&hdr->length);
-            p += size;
+            write_integral_to_memory<std::endian::big>(val.tag, sp);
+            write_integral_to_memory<std::endian::big>(val.length, sp);
             return true;
         }
     };
@@ -65,10 +65,10 @@ TEST(StructTypeCodecTest, SerializeAndDeserializeSuccess)
     const SubHeader original { .tag = 0x1234, .length = 0xABCDEF01u };
 
     // 序列化
-    std::byte* wp = buf.data();
-    const std::byte* we = buf.data() + buf.size();
-    ASSERT_TRUE(SubHeaderCodec::serialize(original, wp, we));
-    ASSERT_EQ(wp, buf.data() + 6);
+    std::span<std::byte> sp { buf };
+
+    ASSERT_TRUE(SubHeaderCodec::serialize(original, sp));
+    ASSERT_EQ(2, sp.size());
 
     // 验证网络大端字节序
     ASSERT_EQ(buf[0], std::byte { 0x12 });
@@ -77,32 +77,12 @@ TEST(StructTypeCodecTest, SerializeAndDeserializeSuccess)
     ASSERT_EQ(buf[5], std::byte { 0x01 });
 
     // 反序列化
-    const std::byte* rp = buf.data();
-    const std::byte* re = buf.data() + buf.size();
+    std::span<const std::byte> ssp { buf };
     SubHeader decoded {};
-    ASSERT_TRUE(SubHeaderCodec::deserialize(rp, re, decoded));
-    ASSERT_EQ(rp, buf.data() + 6);
+    ASSERT_TRUE(SubHeaderCodec::deserialize(ssp, decoded));
+    ASSERT_EQ(2, ssp.size());
     ASSERT_EQ(decoded.tag, original.tag);
     ASSERT_EQ(decoded.length, original.length);
-}
-
-// 3. 原地转换（convert_in_place）测试
-TEST(StructTypeCodecTest, ConvertInPlaceSuccess)
-{
-    alignas(SubHeader) std::array<std::byte, 6> buf = {
-        std::byte { 0x01 }, std::byte { 0x02 },                                 // tag = 0x0102 (BE)
-        std::byte { 0x00 }, std::byte { 0x00 }, std::byte { 0x00 }, std::byte { 0x10 } // length = 16 (BE)
-    };
-
-    std::byte* p = buf.data();
-    std::byte* e = buf.data() + buf.size();
-
-    ASSERT_TRUE(SubHeaderCodec::convert_in_place(p, e));
-    ASSERT_EQ(p, e);
-
-    const auto* hdr = reinterpret_cast<const SubHeader*>(buf.data());
-    ASSERT_EQ(hdr->tag, 0x0102);
-    ASSERT_EQ(hdr->length, 16u);
 }
 
 // 4. 缓冲区不足边界拦截测试（截断报文防护）
@@ -112,28 +92,16 @@ TEST(StructTypeCodecTest, InsufficientBufferRejected)
 
     // 反序列化拦截
     {
-        const std::byte* rp = short_buf.data();
-        const std::byte* re = short_buf.data() + short_buf.size();
+        std::span<const std::byte> ssp { short_buf };
         SubHeader out {};
-        EXPECT_FALSE(SubHeaderCodec::deserialize(rp, re, out));
-        ASSERT_EQ(rp, short_buf.data()); // 失败时游标不应推进
+        EXPECT_FALSE(SubHeaderCodec::deserialize(ssp, out));
     }
 
     // 序列化拦截
     {
-        std::byte* wp = short_buf.data();
-        const std::byte* we = short_buf.data() + short_buf.size();
+        std::span<std::byte> ssp { short_buf };
         SubHeader in { .tag = 1, .length = 2 };
-        EXPECT_FALSE(SubHeaderCodec::serialize(in, wp, we));
-        ASSERT_EQ(wp, short_buf.data());
-    }
-
-    // 原地转换拦截
-    {
-        std::byte* cp = short_buf.data();
-        std::byte* ce = short_buf.data() + short_buf.size();
-        EXPECT_FALSE(SubHeaderCodec::convert_in_place(cp, ce));
-        ASSERT_EQ(cp, short_buf.data());
+        EXPECT_FALSE(SubHeaderCodec::serialize(in, ssp));
     }
 }
 //

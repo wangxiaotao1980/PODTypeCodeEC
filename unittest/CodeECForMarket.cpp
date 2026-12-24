@@ -1,0 +1,176 @@
+/***************************************************************************************************************************************************************
+ * @file    CodeECForMarket.cpp 2026-12-12 16:25:30
+ * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
+ **************************************************************************************************************************************************************/
+#include "ForFieldBuiltInType.hpp"
+#include "ForFieldPadding.hpp"
+#include "ForFieldStructType.hpp"
+#include "PODCodeEC.hpp"
+
+#include "gmock/gmock.h"
+//--------------------------------------------------------------------------------------------------------------------------------------------------------------
+//
+namespace
+{
+    // 构造完整测试协议模型
+    enum class MarketSide : uint8_t
+    {
+        Bid = 1,
+        Ask = 2
+    };
+
+    struct QuoteLevel
+    {
+        uint32_t price;
+        uint16_t qty;
+    };
+
+    using QuoteLevelSchema = Schema<
+        FieldBuiltInType<&QuoteLevel::price, std::endian::big>,
+        FieldBuiltInType<&QuoteLevel::qty, std::endian::big>
+    >;
+
+#pragma warning(push)
+#pragma warning(disable : 4200)
+    struct FullMarketPacket
+    {
+        uint16_t   msg_id;       // logical index 0, physical 0, offset 0 (2B)
+        MarketSide side;         // logical index 1, physical 1, offset 2 (1B)
+        // [FieldPadding<1>], physical 2, offset 3 (1B) -> 跳过！
+        char       symbol[4];    // logical index 2, physical 3, offset 4 (4B)
+        int16_t    flags[2];     // logical index 3, physical 4, offset 8 (4B)
+        uint16_t   level_count;  // logical index 4, physical 5, offset 12 (2B)
+        QuoteLevel levels[];     // logical index 5, physical 6, offset 14 (0B fixed + N * 6B)
+    };
+#pragma warning(pop)
+
+    using FullMarketSchema = Schema<
+        FieldBuiltInType<&FullMarketPacket::msg_id, std::endian::big>,
+        FieldBuiltInType<&FullMarketPacket::side, std::endian::big>,
+        FieldPadding<1>,
+        FieldBuiltInType<&FullMarketPacket::symbol>,
+        FieldBuiltInType<&FullMarketPacket::flags, std::endian::little>,
+        FieldBuiltInType<&FullMarketPacket::level_count, std::endian::big>,
+        FieldStructType<
+            &FullMarketPacket::levels, QuoteLevelSchema,
+            [](const FullMarketPacket& m) -> uint16_t
+            {
+                return m.level_count;
+            }>
+    >;
+}
+
+// 1. 编译期元信息、逻辑索引映射（跳过 Padding）与字节偏移验证
+TEST(SchemaEngineTest, CompileTimeMetadataAndOffsets)
+{
+    static_assert(FullMarketSchema::physical_field_count == 7);
+    static_assert(FullMarketSchema::field_count == 6); // 忽略 1 个 FieldPadding
+    static_assert(FullMarketSchema::size == 14);       // 2 + 1 + 1(pad) + 4 + 4 + 2 = 14 字节
+    static_assert(FullMarketSchema::has_variable_array);
+    static_assert(FullMarketSchema::variable_field_count == 1);
+
+    // 验证逻辑索引与字节偏移精确对应（自动跳过 index 2 处的 1 字节 FieldPadding）
+    static_assert(FullMarketSchema::offset<0>() == 0);  // msg_id
+    static_assert(FullMarketSchema::offset<1>() == 2);  // side
+    static_assert(FullMarketSchema::offset<2>() == 4);  // symbol (跳过 offset 3 的 padding)
+    static_assert(FullMarketSchema::offset<3>() == 8);  // flags
+    static_assert(FullMarketSchema::offset<4>() == 12); // level_count
+    static_assert(FullMarketSchema::offset<5>() == 14); // levels[]
+
+    SUCCEED();
+}
+
+// 2. 端到端变长报文序列化、反序列化、零拷贝 get / get_element / view 全功能测试
+TEST(SchemaEngineTest, EndToEndRoundTripAndZeroCopyAccess)
+{
+    constexpr std::size_t  kLevels = 2;
+    std::vector<std::byte> src_storage(sizeof(FullMarketPacket) + kLevels * sizeof(QuoteLevel));
+    auto&                  src = *reinterpret_cast<FullMarketPacket*>(src_storage.data());
+
+    src.msg_id = 0x0102;
+    src.side   = MarketSide::Ask;
+    std::memcpy(src.symbol, "TSLA", 4);
+    src.flags[0]    = -10;
+    src.flags[1]    = 500;
+    src.level_count = kLevels;
+    src.levels[0]   = QuoteLevel { .price = 25000, .qty = 100 };
+    src.levels[1]   = QuoteLevel { .price = 25050, .qty = 300 };
+
+    // 计算动态总字节数：14 + 2 * 6 = 26 字节
+    const std::size_t total_wire_size = FullMarketSchema::serialized_size(src);
+    ASSERT_EQ(total_wire_size, 26u);
+
+    std::vector<std::byte> wire_buf(total_wire_size, std::byte { 0xFF }); // 填 0xFF 检验 Padding 自动清零
+    std::span<std::byte> sp { wire_buf };
+
+    ASSERT_TRUE(FullMarketSchema::serialize(src, sp));
+    EXPECT_TRUE(sp.empty());
+
+    // 验证 offset 3 处的 FieldPadding<1> 已被清零为 0x00
+    EXPECT_EQ(wire_buf[3], std::byte { 0x00 });
+
+
+    // 裸指针快速路径 get<Index>(ptr)
+    EXPECT_EQ(FullMarketSchema::get<0>(std::span<std::byte> { wire_buf }), 0x0102);
+    EXPECT_EQ(FullMarketSchema::get<1>(std::span<std::byte> { wire_buf }), MarketSide::Ask);
+    EXPECT_EQ(FullMarketSchema::get<4>(std::span<std::byte> { wire_buf }), 2);
+
+    // 定长字节视图 view<Index>(ptr)
+    auto sym_view = FullMarketSchema::view<2>(std::span<std::byte> { wire_buf });
+    EXPECT_EQ(4, sym_view.size());
+    EXPECT_EQ(std::memcmp(sym_view.data(), "TSLA", 4), 0);
+
+    // 定长数组单元素快速读取 get_element<Index, ElemIdx>(ptr)
+    EXPECT_EQ((FullMarketSchema::get_element<3, 0>(std::span<std::byte> { wire_buf })), -10);
+    EXPECT_EQ((FullMarketSchema::get_element<3, 1>(std::span<std::byte> { wire_buf })), 500);
+
+    // 变长数组 span 读取 get<Index>(span) 与 get_element<Index, ElemIdx>(span)
+    const auto decoded_levels = FullMarketSchema::get<5>(std::span<std::byte> { wire_buf });
+    ASSERT_EQ(decoded_levels.size(), 2u);
+    EXPECT_EQ(decoded_levels[0].price, 25000u);
+    EXPECT_EQ(decoded_levels[1].qty, 300);
+
+    const auto second_level = FullMarketSchema::get_element<5, 1>(std::span<std::byte> { wire_buf });
+    EXPECT_EQ(second_level.price, 25050u);
+    EXPECT_EQ(second_level.qty, 300);
+
+    // --- 完整消息反序列化测试 ---
+    std::vector<std::byte> dst_storage(sizeof(FullMarketPacket) + kLevels * sizeof(QuoteLevel));
+    auto&                  dst = *reinterpret_cast<FullMarketPacket*>(dst_storage.data());
+
+    std::span<const std::byte> csp { wire_buf };
+    ASSERT_TRUE(FullMarketSchema::deserialize(csp, dst));
+    EXPECT_TRUE(csp.empty());
+
+    EXPECT_EQ(dst.msg_id, 0x0102);
+    EXPECT_EQ(dst.side, MarketSide::Ask);
+    EXPECT_EQ(std::memcmp(dst.symbol, "TSLA", 4), 0);
+    EXPECT_EQ(dst.flags[0], -10);
+    EXPECT_EQ(dst.flags[1], 500);
+    EXPECT_EQ(dst.level_count, 2);
+    EXPECT_EQ(dst.levels[0].price, 25000u);
+    EXPECT_EQ(dst.levels[0].qty, 100);
+    EXPECT_EQ(dst.levels[1].price, 25050u);
+    EXPECT_EQ(dst.levels[1].qty, 300);
+}
+
+// 3. 边界异常与截断报文安全测试
+TEST(SchemaEngineTest, BoundsAndExceptionSafety)
+{
+    std::array<std::byte, 10>        truncated_buf {}; // 小于固定头部 14 字节
+    std::span<const std::byte> short_span(truncated_buf);
+
+    // span 随机读取越界应抛出 std::out_of_range
+    EXPECT_EQ(std::nullopt, FullMarketSchema::template try_get<4>(short_span));
+    EXPECT_EQ(std::nullopt, FullMarketSchema::template try_get<5>(short_span));
+    EXPECT_EQ(std::nullopt, (FullMarketSchema::template try_get_element<3, 1>(short_span)));
+
+    // 完整反序列化截断报文应安全返回 false
+    std::vector<std::byte> dst_storage(sizeof(FullMarketPacket));
+    auto&                  dst = *reinterpret_cast<FullMarketPacket*>(dst_storage.data());
+    std::span<const std::byte> csp { truncated_buf };
+    EXPECT_FALSE(FullMarketSchema::deserialize(csp, dst));
+}
+
+//
+//--------------------------------------------------------------------------------------------------------------------------------------------------------------

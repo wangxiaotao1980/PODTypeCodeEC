@@ -2,14 +2,9 @@
  * @file    MarketBenchMark.cpp 2026-12-13 20:10:27
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PodCodeECBase.hpp"
-#include "ForFieldInteger.hpp"
-#include "ForFieldEnum.hpp"
-#include "ForFixedBytesField.hpp"
+#include "ForFieldBuiltInType.hpp"
 #include "ForFieldPadding.hpp"
-#include "ForFieldFloat.hpp"
-#include "PodCodeEC.hpp"
-
+#include "PODCodeEC.hpp"
 
 #include "benchmark/benchmark.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -69,7 +64,7 @@ namespace
         Buy  = 1,
         Sell = 2
     };
-#pragma pack(push, 4) 
+#pragma pack(push, 4)
     struct OrderTick
     {
         uint16_t msg_type;      // 2B (BE)
@@ -86,16 +81,16 @@ namespace
 #pragma pack(pop)
 
     using OrderTickSchema = Schema<
-        FieldInteger<&OrderTick::msg_type, std::endian::big>,
-        FieldInteger<&OrderTick::channel_id, std::endian::big>,
-        FieldInteger<&OrderTick::sequence_num, std::endian::big>,
-        FieldInteger<&OrderTick::timestamp_ns, std::endian::big>,
-        FixedBytesField<&OrderTick::symbol>,
-        FieldEnum<&OrderTick::side, std::endian::big>,
+        FieldBuiltInType<&OrderTick::msg_type, std::endian::big>,
+        FieldBuiltInType<&OrderTick::channel_id, std::endian::big>,
+        FieldBuiltInType<&OrderTick::sequence_num, std::endian::big>,
+        FieldBuiltInType<&OrderTick::timestamp_ns, std::endian::big>,
+        FieldBuiltInType<&OrderTick::symbol>,
+        FieldBuiltInType<&OrderTick::side, std::endian::big>,
         FieldPadding<3>,
-        FieldFloat<&OrderTick::price, std::endian::big>,
-        FieldInteger<&OrderTick::quantity, std::endian::big>,
-        FieldInteger<&OrderTick::order_flags, std::endian::little>
+        FieldBuiltInType<&OrderTick::price, std::endian::big>,
+        FieldBuiltInType<&OrderTick::quantity, std::endian::big>,
+        FieldBuiltInType<&OrderTick::order_flags, std::endian::little>
     >;
 
     static_assert(OrderTickSchema::size == 48);
@@ -187,9 +182,8 @@ namespace
 
         for (auto _ : state)
         {
-            std::byte*       p   = buffer.data();
-            const std::byte* end = buffer.data() + buffer.size();
-            OrderTickSchema::serialize<UncheckedPolicy>(tick, p, end);
+            std::span<std::byte> sp { buffer };
+            OrderTickSchema::serialize<UncheckedPolicy>(tick, sp);
             benchmark::DoNotOptimize(buffer.data());
             benchmark::ClobberMemory();
         }
@@ -226,16 +220,16 @@ namespace
     {
         const OrderTick                                          src = make_sample_tick();
         alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
-        std::byte*                                               wp = buffer.data();
-        (void)OrderTickSchema::serialize<UncheckedPolicy>(src, wp, buffer.data() + buffer.size());
+        std::span<std::byte> sp { buffer };
+
+        OrderTickSchema::serialize<UncheckedPolicy>(src, sp);
 
         OrderTick dst {};
 
         for (auto _ : state)
         {
-            const std::byte* p   = buffer.data();
-            const std::byte* end = buffer.data() + buffer.size();
-            OrderTickSchema::deserialize<UncheckedPolicy>(p, end, dst);
+            std::span<const std::byte> sp { buffer };
+            OrderTickSchema::deserialize<UncheckedPolicy>(sp, dst);
             benchmark::DoNotOptimize(dst);
             benchmark::ClobberMemory();
         }
@@ -269,28 +263,28 @@ BENCHMARK(BenchMark_Handwritten_Deserialize);
 
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
 // 5. 特性测试：原地字节序转换 & 单字段零拷贝随机读取（Schema::get）
-namespace
-{
-    void BenchMark_Schema_ConvertInPlace(benchmark::State& state)
-    {
-        const OrderTick                                          src = make_sample_tick();
-        alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
-        std::byte*                                               wp = buffer.data();
-        (void)OrderTickSchema::serialize<UncheckedPolicy>(src, wp, buffer.data() + buffer.size());
+//namespace
+//{
+//    void BenchMark_Schema_ConvertInPlace(benchmark::State& state)
+//    {
+//        const OrderTick                                          src = make_sample_tick();
+//        alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
+//        std::byte*                                               wp = buffer.data();
+//        (void)OrderTickSchema::serialize<UncheckedPolicy>(src, wp, buffer.data() + buffer.size());
+//
+//        for (auto _ : state)
+//        {
+//            std::byte*       p   = buffer.data();
+//            const std::byte* end = buffer.data() + buffer.size();
+//            OrderTickSchema::convert_in_place<UncheckedPolicy>(p, end);
+//            benchmark::DoNotOptimize(buffer.data());
+//            benchmark::ClobberMemory();
+//        }
+//        state.SetBytesProcessed(state.iterations() * OrderTickSchema::size);
+//    }
+//}
 
-        for (auto _ : state)
-        {
-            std::byte*       p   = buffer.data();
-            const std::byte* end = buffer.data() + buffer.size();
-            OrderTickSchema::convert_in_place<UncheckedPolicy>(p, end);
-            benchmark::DoNotOptimize(buffer.data());
-            benchmark::ClobberMemory();
-        }
-        state.SetBytesProcessed(state.iterations() * OrderTickSchema::size);
-    }
-}
-
-BENCHMARK(BenchMark_Schema_ConvertInPlace);
+//BENCHMARK(BenchMark_Schema_ConvertInPlace);
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
 // 模拟行情网关过滤场景：只读取 price（逻辑索引 6）判断是否触发价格告警，跳过整包解包
 namespace
@@ -299,16 +293,16 @@ namespace
     {
         const OrderTick                                          src = make_sample_tick();
         alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
-        std::byte*                                               wp = buffer.data();
-        (void)OrderTickSchema::serialize<UncheckedPolicy>(src, wp, buffer.data() + buffer.size());
+        std::span<std::byte> sp { buffer };
+        (void)OrderTickSchema::serialize<UncheckedPolicy>(src, sp);
 
         for (auto _ : state)
         {
-            double price = OrderTickSchema::get<6, UncheckedPolicy>(buffer.data());
+            double price = OrderTickSchema::get<6>(std::span<const std::byte> { buffer });
             benchmark::DoNotOptimize(price);
             benchmark::ClobberMemory();
         }
-        state.SetBytesProcessed(state.iterations() * sizeof(OrderTick));
+        state.SetBytesProcessed(state.iterations() * sizeof(double));
     }
 }
 

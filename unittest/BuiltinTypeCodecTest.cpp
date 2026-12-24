@@ -2,7 +2,7 @@
  * @file    BuiltinTypeCodecTest.cpp 2026-12-12 18:31:52
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "PodCodeECBase.hpp"
+#include "CodeECBasic.hpp"
 
 #include "gmock/gmock.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -60,115 +60,92 @@ TEST(BuiltinTypeCodecTest, TypeConstraintsAndSize)
 TEST(BuiltinTypeCodecTest, IntegralAndEnumRoundTrip)
 {
     std::array<std::byte, 6> buf {};
-    std::byte* wp = buf.data();
-    const std::byte* we = buf.data() + buf.size();
-
-    ASSERT_TRUE((BuiltinTypeCodec<MsgCmd, std::endian::big>::serialize(MsgCmd::Ping, wp, we)));
-    ASSERT_TRUE((BuiltinTypeCodec<int32_t, std::endian::little>::serialize(-42, wp, we)));
-    EXPECT_EQ(wp, we);
+    
+    std::span<std::byte> sp { buf };
+    {
+        ASSERT_TRUE((BuiltinTypeCodec<MsgCmd, std::endian::big>::serialize(MsgCmd::Ping, sp)));
+        ASSERT_TRUE((BuiltinTypeCodec<int32_t, std::endian::little>::serialize(-42, sp)));
+        EXPECT_TRUE(sp.empty());
+    }
 
     // 校验大端枚举字节布局
     EXPECT_EQ(buf[0], std::byte { 0x01 });
     EXPECT_EQ(buf[1], std::byte { 0x02 });
+    {
+        std::span<const std::byte> ssp { buf };
 
-    const std::byte* rp = buf.data();
-    const std::byte* re = buf.data() + buf.size();
+        MsgCmd decoded_cmd {};
+        int32_t decoded_num = 0;
+        ASSERT_TRUE((BuiltinTypeCodec<MsgCmd, std::endian::big>::deserialize(ssp, decoded_cmd)));
+        ASSERT_TRUE((BuiltinTypeCodec<int32_t, std::endian::little>::deserialize(ssp, decoded_num)));
 
-    MsgCmd decoded_cmd {};
-    int32_t decoded_num = 0;
-    ASSERT_TRUE((BuiltinTypeCodec<MsgCmd, std::endian::big>::deserialize(rp, re, decoded_cmd)));
-    ASSERT_TRUE((BuiltinTypeCodec<int32_t, std::endian::little>::deserialize(rp, re, decoded_num)));
-
-    EXPECT_EQ(decoded_cmd, MsgCmd::Ping);
-    EXPECT_EQ(decoded_num, -42);
-    EXPECT_EQ(rp, re);
+        EXPECT_EQ(decoded_cmd, MsgCmd::Ping);
+        EXPECT_EQ(decoded_num, -42);
+        EXPECT_TRUE(ssp.empty());
+    }
 }
 
 // 3. 浮点数（含常规值、负零、Inf、NaN）无损编解码测试
 TEST(BuiltinTypeCodecTest, FloatingPointRoundTripAndSpecialValues)
 {
     std::array<std::byte, 20> buf {}; // float(4) + double(8) + float_inf(4) + float_nan(4)
-    std::byte* wp = buf.data();
-    const std::byte* we = buf.data() + buf.size();
 
     constexpr float  f_val = -12.375f; // 0xC1460000
     constexpr double d_val = 3.141592653589793;
     constexpr float  inf_val = std::numeric_limits<float>::infinity();
     constexpr float  nan_val = std::numeric_limits<float>::quiet_NaN();
 
-    ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::serialize(f_val, wp, we)));
-    ASSERT_TRUE((BuiltinTypeCodec<double, std::endian::big>::serialize(d_val, wp, we)));
-    ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::serialize(inf_val, wp, we)));
-    ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::serialize(nan_val, wp, we)));
-    EXPECT_EQ(wp, we);
+    {
+        std::span<std::byte> sp { buf };
+        ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::serialize(f_val, sp)));
+        ASSERT_TRUE((BuiltinTypeCodec<double, std::endian::big>::serialize(d_val, sp)));
+        ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::serialize(inf_val, sp)));
+        ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::serialize(nan_val, sp)));
+        EXPECT_TRUE(sp.empty());
 
-    // 验证 float -12.375f 的大端字节序 0xC1 0x46 0x00 0x00
-    EXPECT_EQ(buf[0], std::byte { 0xC1 });
-    EXPECT_EQ(buf[1], std::byte { 0x46 });
-    EXPECT_EQ(buf[2], std::byte { 0x00 });
-    EXPECT_EQ(buf[3], std::byte { 0x00 });
+        // 验证 float -12.375f 的大端字节序 0xC1 0x46 0x00 0x00
+        EXPECT_EQ(buf[0], std::byte { 0xC1 });
+        EXPECT_EQ(buf[1], std::byte { 0x46 });
+        EXPECT_EQ(buf[2], std::byte { 0x00 });
+        EXPECT_EQ(buf[3], std::byte { 0x00 });
+    }
+    {
+        std::span<const std::byte> ssp { buf };
 
-    const std::byte* rp = buf.data();
-    const std::byte* re = buf.data() + buf.size();
+        float  out_f = 0.0f;
+        double out_d = 0.0;
+        float  out_inf = 0.0f;
+        float  out_nan = 0.0f;
 
-    float  out_f = 0.0f;
-    double out_d = 0.0;
-    float  out_inf = 0.0f;
-    float  out_nan = 0.0f;
+        ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::deserialize(ssp, out_f)));
+        ASSERT_TRUE((BuiltinTypeCodec<double, std::endian::big>::deserialize(ssp, out_d)));
+        ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::deserialize(ssp, out_inf)));
+        ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::deserialize(ssp, out_nan)));
 
-    ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::deserialize(rp, re, out_f)));
-    ASSERT_TRUE((BuiltinTypeCodec<double, std::endian::big>::deserialize(rp, re, out_d)));
-    ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::deserialize(rp, re, out_inf)));
-    ASSERT_TRUE((BuiltinTypeCodec<float, std::endian::big>::deserialize(rp, re, out_nan)));
-
-    EXPECT_FLOAT_EQ(out_f, f_val);
-    EXPECT_DOUBLE_EQ(out_d, d_val);
-    EXPECT_TRUE(std::isinf(out_inf));
-    EXPECT_TRUE(std::isnan(out_nan));
-}
-
-// 4. 非对齐地址下的 convert_in_place 安全性测试
-TEST(BuiltinTypeCodecTest, UnalignedConvertInPlace)
-{
-    // 1 字节填充 + 8 字节大端 double (3.141592653589793 -> 0x400921FB54442D18)
-    alignas(8) std::array<std::byte, 10> buf = {
-        std::byte { 0xFF }, // 偏移 +0 填充，制造非对齐偏移 +1
-        std::byte { 0x40 }, std::byte { 0x09 }, std::byte { 0x21 }, std::byte { 0xFB },
-        std::byte { 0x54 }, std::byte { 0x44 }, std::byte { 0x2D }, std::byte { 0x18 },
-        std::byte { 0xEE }
-    };
-
-    std::byte* p = buf.data() + 1;
-    const std::byte* e = buf.data() + buf.size();
-
-    ASSERT_TRUE((BuiltinTypeCodec<double, std::endian::big>::convert_in_place(p, e)));
-    EXPECT_EQ(p, buf.data() + 9);
-
-    double host_val = 0.0;
-    std::memcpy(&host_val, buf.data() + 1, sizeof(double));
-    EXPECT_DOUBLE_EQ(host_val, 3.141592653589793);
+        EXPECT_FLOAT_EQ(out_f, f_val);
+        EXPECT_DOUBLE_EQ(out_d, d_val);
+        EXPECT_TRUE(std::isinf(out_inf));
+        EXPECT_TRUE(std::isnan(out_nan));
+    }
 }
 
 // 5. 缓冲区不足边界拦截测试
 TEST(BuiltinTypeCodecTest, InsufficientBufferFailsSafely)
 {
     std::array<std::byte, 3> tiny_buf {}; // 只有 3 字节，不足 4 字节 float
+    {
+        std::span<const std::byte> ssp { tiny_buf };
+        float f = 0.0f;
+        EXPECT_FALSE((BuiltinTypeCodec<float>::deserialize(ssp, f)));
+        EXPECT_EQ(ssp.data(), tiny_buf.data());
+    }
 
-    const std::byte* rp = tiny_buf.data();
-    const std::byte* re = tiny_buf.data() + tiny_buf.size();
-    float f = 0.0f;
-    EXPECT_FALSE((BuiltinTypeCodec<float>::deserialize(rp, re, f)));
-    EXPECT_EQ(rp, tiny_buf.data());
+    {
+        std::span<std::byte> sp { tiny_buf };
+        EXPECT_FALSE((BuiltinTypeCodec<float>::serialize(1.5f, sp)));
+        EXPECT_EQ(sp.data(), tiny_buf.data());
+    }
 
-
-    std::byte* wp = tiny_buf.data();
-    EXPECT_FALSE((BuiltinTypeCodec<float>::serialize(1.5f, wp, re)));
-    EXPECT_EQ(wp, tiny_buf.data());
-
-
-    std::byte* cp = tiny_buf.data();
-    EXPECT_FALSE((BuiltinTypeCodec<float>::convert_in_place(cp, re)));
-    EXPECT_EQ(cp, tiny_buf.data());
 }
 //
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------

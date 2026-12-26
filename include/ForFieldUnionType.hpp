@@ -321,7 +321,7 @@ struct FieldUnion
     {
         if (!wire_check_bounds<CheckedPolicy>(sp, size)) [[unlikely]]
         {
-            return false;
+            return std::nullopt;
         }
         std::array<std::byte, size> bytes {};
         std::memcpy(bytes.data(), sp.data(), size);

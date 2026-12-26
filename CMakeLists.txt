@@ -2,9 +2,6 @@ cmake_minimum_required(VERSION 3.28.3)
 
 project(PODTypeCodeEC CXX)
 
-set(Boost_NO_WARN_NEW_VERSIONS 1)
-
-
 set(CMAKE_CXX_STANDARD 20)
 
 find_package(GTest REQUIRED)
@@ -45,7 +42,6 @@ set(PODCodeECUnitTest_SRC
 add_executable(PODCodeECUnitTest ${PODCodeECUnitTest_SRC})
 target_link_libraries(PODCodeECUnitTest PRIVATE GTest::gmock)
 target_include_directories(PODCodeECUnitTest PRIVATE include)
-target_compile_definitions(PODCodeECUnitTest PRIVATE WIRE_DISABLE_RUNTIME_BOUNDS_CHECK)
 
 set(PODCodeECBenchMark_SRC
         benchmark/ArrayBenchMark.cpp
@@ -60,4 +56,3 @@ set(PODCodeECBenchMark_SRC
 add_executable(PODCodeECBenchMark ${PODCodeECBenchMark_SRC})
 target_link_libraries(PODCodeECBenchMark PRIVATE benchmark::benchmark)
 target_include_directories(PODCodeECBenchMark PRIVATE include)
-target_compile_definitions(PODCodeECBenchMark PRIVATE WIRE_DISABLE_RUNTIME_BOUNDS_CHECK)

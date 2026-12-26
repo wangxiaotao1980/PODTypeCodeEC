@@ -19,9 +19,10 @@ namespace
 
     struct MockSubHeaderSchema
     {
-        static constexpr std::size_t size = 6; // 2 + 4 字节
+        static constexpr bool        has_variable_array = false;
+        static constexpr std::size_t size               = 6; // 2 + 4 字节
 
-        template<WirePolicy Policy = CheckedPolicy>
+        template <WirePolicy Policy = CheckedPolicy>
         static bool deserialize(std::span<const std::byte>& sp, SubHeader& val) noexcept
         {
             if (sp.size() < 6)
@@ -34,7 +35,7 @@ namespace
             return true;
         }
 
-        template<WirePolicy Policy = CheckedPolicy>
+        template <WirePolicy Policy = CheckedPolicy>
         static bool serialize(const SubHeader& val, std::span<std::byte>& sp) noexcept
         {
             if (sp.size() < 6)
@@ -50,6 +51,7 @@ namespace
 
     using SubHeaderCodec = StructTypeCodec<SubHeader, MockSubHeaderSchema>;
 }
+
 // 1. 编译期尺寸转发测试
 TEST(StructTypeCodecTest, StaticSizeForwarding)
 {
@@ -62,7 +64,7 @@ TEST(StructTypeCodecTest, StaticSizeForwarding)
 TEST(StructTypeCodecTest, SerializeAndDeserializeSuccess)
 {
     std::array<std::byte, 8> buf {}; // 故意留 2 字节富余
-    const SubHeader original { .tag = 0x1234, .length = 0xABCDEF01u };
+    const SubHeader          original { .tag = 0x1234, .length = 0xABCDEF01u };
 
     // 序列化
     std::span<std::byte> sp { buf };
@@ -78,7 +80,7 @@ TEST(StructTypeCodecTest, SerializeAndDeserializeSuccess)
 
     // 反序列化
     std::span<const std::byte> ssp { buf };
-    SubHeader decoded {};
+    SubHeader                  decoded {};
     ASSERT_TRUE(SubHeaderCodec::deserialize(ssp, decoded));
     ASSERT_EQ(2, ssp.size());
     ASSERT_EQ(decoded.tag, original.tag);
@@ -93,16 +95,17 @@ TEST(StructTypeCodecTest, InsufficientBufferRejected)
     // 反序列化拦截
     {
         std::span<const std::byte> ssp { short_buf };
-        SubHeader out {};
+        SubHeader                  out {};
         EXPECT_FALSE(SubHeaderCodec::deserialize(ssp, out));
     }
 
     // 序列化拦截
     {
         std::span<std::byte> ssp { short_buf };
-        SubHeader in { .tag = 1, .length = 2 };
+        const SubHeader      in { .tag = 1, .length = 2 };
         EXPECT_FALSE(SubHeaderCodec::serialize(in, ssp));
     }
 }
+
 //
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------

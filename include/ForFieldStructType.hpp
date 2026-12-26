@@ -95,15 +95,10 @@ struct FieldStructType<MemberPtr, ElementSchema, CountGetter>
 
     static inline std::optional<std::array<ScalarType, count>> try_get(std::span<const std::byte> sp) noexcept
     {
-        //if (!wire_check_bounds<CheckedPolicy>(sp, size)) [[unlikely]]
-        //{
-        //    return std::nullopt;
-        //}
-
         std::array<ScalarType, count> result {};
         for (auto& element : result)
         {
-            if (!Codec::template deserialize<UncheckedPolicy>(sp, element))[[unlikely]]
+            if (!Codec::template deserialize<CheckedPolicy>(sp, element))[[unlikely]]
             {
                 return std::nullopt;
             }
@@ -134,7 +129,7 @@ struct FieldStructType<MemberPtr, ElementSchema, CountGetter>
         sp = sp.subspan(ElementIndex * Codec::size);
 
         ScalarType value {};
-        if (!Codec::template deserialize<UncheckedPolicy>(sp, value))[[unlikely]]
+        if (!Codec::template deserialize<CheckedPolicy>(sp, value))[[unlikely]]
         {
             return std::nullopt;
         }
@@ -144,14 +139,10 @@ struct FieldStructType<MemberPtr, ElementSchema, CountGetter>
     template <WirePolicy Policy = CheckedPolicy, typename Msg> requires std::same_as<std::remove_cvref_t<Msg>, ClassType>
     static bool deserialize(std::span<const std::byte>& sp, Msg& msg) noexcept
     {
-        //if (!wire_check_bounds<Policy>(sp, size)) [[unlikely]]
-        //{
-        //    return false;
-        //}
-
         auto& array = msg.*MemberPtr;
         for (auto& element : array)
         {
+
             if constexpr (Policy::check_bounds == true)
             {
                 if (!Codec::template deserialize<Policy>(sp, element)) [[unlikely]]
@@ -170,11 +161,6 @@ struct FieldStructType<MemberPtr, ElementSchema, CountGetter>
     template <WirePolicy Policy = CheckedPolicy, typename Msg> requires std::same_as<std::remove_cvref_t<Msg>, ClassType>
     static bool serialize(const Msg& msg, std::span<std::byte>& sp) noexcept
     {
-        //if (!wire_check_bounds<Policy>(sp, size)) [[unlikely]]
-        //{
-        //    return false;
-        //}
-
         const auto& array = msg.*MemberPtr;
         for (const auto& element : array)
         {

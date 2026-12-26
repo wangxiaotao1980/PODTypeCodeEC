@@ -2,59 +2,11 @@
  * @file    MarketBenchMark.cpp 2026-12-13 20:10:27
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
-#include "ForFieldBuiltInType.hpp"
-#include "ForFieldPadding.hpp"
-#include "PODCodeEC.hpp"
+#include "SchemaForStruct.hpp"
+
+#include "utility.hpp"
 
 #include "benchmark/benchmark.h"
-//--------------------------------------------------------------------------------------------------------------------------------------------------------------
-//
-namespace
-{
-    template <typename T>
-    concept WireEnum = std::is_enum_v<T> && WireInteger<std::underlying_type_t<T>>;
-
-    template <typename T>
-    concept WireScalar = WireInteger<T> || WireEnum<T>;
-
-    template <std::endian TargetEndian, WireScalar T>
-    [[nodiscard]] inline constexpr T convert_endian(T val) noexcept
-    {
-        if constexpr (std::endian::native == TargetEndian)
-        {
-            return val;
-        }
-        else
-        {
-            return byte_swap_integral(val);
-        }
-    }
-
-    template <WireScalar T>
-    [[nodiscard]] inline constexpr T host_to_big(T val) noexcept
-    {
-        return convert_endian<std::endian::big>(val);
-    }
-
-    template <WireScalar T>
-    [[nodiscard]] inline constexpr T host_to_little(T val) noexcept
-    {
-        return convert_endian<std::endian::little>(val);
-    }
-
-    template <WireScalar T>
-    [[nodiscard]] inline constexpr T big_to_host(T val) noexcept
-    {
-        return convert_endian<std::endian::big>(val);
-    }
-
-    template <WireScalar T>
-    [[nodiscard]] inline constexpr T little_to_host(T val) noexcept
-    {
-        return convert_endian<std::endian::little>(val);
-    }
-}
-
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
 // 1. 定义测试报文模型（贴近真实高频行情/订单报文：混合整数、枚举、字节数组、浮点）
 namespace
@@ -172,140 +124,153 @@ namespace
 }
 
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
-// 3. 序列化（Serialize）性能对比：Schema vs 手写 memcpy
-namespace
+template <typename T>
+class OrderTickFixture : public benchmark::Fixture
 {
-    void BenchMark_Schema_Serialize(benchmark::State& state)
+public:
+    OrderTickFixture()
+        : input(sample_count), output(sample_count)
     {
-        const OrderTick                                          tick = make_sample_tick();
-        alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
-
-        for (auto _ : state)
+        for (std::size_t i = 0; i < sample_count; ++i)
         {
-            std::span<std::byte> sp { buffer };
-            OrderTickSchema::serialize<UncheckedPolicy>(tick, sp);
-            benchmark::DoNotOptimize(buffer.data());
+            input[i]   = make_sample_tick();
+            readers[i] = std::span<const std::byte> { output[i] };
+            writers[i] = std::span<std::byte> { output[i] };
+        }
+    }
+
+protected:
+    using Policy = T;
+    std::vector<OrderTick>                                    input;
+    std::vector<std::array<std::byte, OrderTickSchema::size>> output;
+    std::array<std::span<const std::byte>, sample_count>      readers;
+    std::array<std::span<std::byte>, sample_count>            writers;
+};
+
+
+BENCHMARK_TEMPLATE_METHOD_F(OrderTickFixture, serialize)(benchmark::State& st)
+{
+    for (auto _ : st)
+    {
+        for (std::size_t i = 0; i < sample_count; ++i)
+        {
+            std::span<std::byte> w = this->writers[i];
+            OrderTickSchema::template serialize<typename Base::Policy>(this->input[i], w);
+            benchmark::DoNotOptimize(w.data());
             benchmark::ClobberMemory();
         }
-        state.SetBytesProcessed(state.iterations() * OrderTickSchema::size);
     }
+    st.SetBytesProcessed(st.iterations() * HeaderSchema::size * sample_count);
 }
 
-BENCHMARK(BenchMark_Schema_Serialize);
-
-namespace
+BENCHMARK_TEMPLATE_DEFINE_F(OrderTickFixture, serialize_handwritten, Empty)(benchmark::State& st)
 {
-    void BenchMark_Handwritten_Serialize(benchmark::State& state)
+    for (auto _ : st)
     {
-        const OrderTick                                          tick = make_sample_tick();
-        alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
-
-        for (auto _ : state)
+        for (std::size_t i = 0; i < sample_count; ++i)
         {
-            handwritten_serialize(buffer.data(), tick);
-            benchmark::DoNotOptimize(buffer.data());
+            std::span<std::byte> w = writers[i];
+            handwritten_serialize(w.data(), input[i]);
+            benchmark::DoNotOptimize(w.data());
             benchmark::ClobberMemory();
         }
-        state.SetBytesProcessed(state.iterations() * OrderTickSchema::size);
     }
+    st.SetBytesProcessed(st.iterations() * HeaderSchema::size * sample_count);
 }
 
-BENCHMARK(BenchMark_Handwritten_Serialize);
+BENCHMARK_TEMPLATE_INSTANTIATE_F(OrderTickFixture, serialize, CheckedPolicy)->Name("MarketData\\serialize\\CheckedPolicy");
+BENCHMARK_TEMPLATE_INSTANTIATE_F(OrderTickFixture, serialize, FastPolicy)->Name("MarketData\\serialize\\FastPolicy");
+BENCHMARK_TEMPLATE_INSTANTIATE_F(OrderTickFixture, serialize, UncheckedPolicy)->Name("MarketData\\serialize\\UncheckedPolicy");
 
-//--------------------------------------------------------------------------------------------------------------------------------------------------------------
-// 4. 反序列化（Deserialize）性能对比：Schema vs 手写 memcpy
-namespace
+BENCHMARK_REGISTER_F(OrderTickFixture, serialize_handwritten)->Name("MarketData\\serialize\\ByHandWritten------->");
+
+
+BENCHMARK_TEMPLATE_METHOD_F(OrderTickFixture, deserialize)(benchmark::State& st)
 {
-    static void BenchMark_Schema_Deserialize(benchmark::State& state)
+    for (auto _ : st)
     {
-        const OrderTick                                          src = make_sample_tick();
-        alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
-        std::span<std::byte> sp { buffer };
-
-        OrderTickSchema::serialize<UncheckedPolicy>(src, sp);
-
-        OrderTick dst {};
-
-        for (auto _ : state)
+        for (std::size_t i = 0; i < sample_count; ++i)
         {
-            std::span<const std::byte> sp { buffer };
-            OrderTickSchema::deserialize<UncheckedPolicy>(sp, dst);
-            benchmark::DoNotOptimize(dst);
+            std::span<const std::byte> r = this->readers[i];
+            OrderTickSchema::deserialize<typename Base::Policy>(r, this->input[i]);
+            benchmark::DoNotOptimize(this->input[i]);
             benchmark::ClobberMemory();
         }
-        state.SetBytesProcessed(state.iterations() * OrderTickSchema::size);
     }
+    st.SetBytesProcessed(st.iterations() * HeaderSchema::size * sample_count);
 }
 
-BENCHMARK(BenchMark_Schema_Deserialize);
-
-namespace
+BENCHMARK_TEMPLATE_DEFINE_F(OrderTickFixture, deserialize_handwritten, Empty)(benchmark::State& st)
 {
-    void BenchMark_Handwritten_Deserialize(benchmark::State& state)
+    for (auto _ : st)
     {
-        const OrderTick                                          src = make_sample_tick();
-        alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
-        handwritten_serialize(buffer.data(), src);
-
-        OrderTick dst {};
-
-        for (auto _ : state)
+        for (std::size_t i = 0; i < sample_count; ++i)
         {
-            handwritten_deserialize(buffer.data(), dst);
-            benchmark::DoNotOptimize(dst);
+            std::span<const std::byte> r = readers[i];
+            handwritten_deserialize(r.data(), input[i]);
+            benchmark::DoNotOptimize(input[i]);
             benchmark::ClobberMemory();
         }
-        state.SetBytesProcessed(state.iterations() * OrderTickSchema::size);
     }
+
+    st.SetBytesProcessed(st.iterations() * HeaderSchema::size * sample_count);
 }
+BENCHMARK_TEMPLATE_INSTANTIATE_F(OrderTickFixture, deserialize, CheckedPolicy)->Name("MarketData\\deserialize\\CheckedPolicy");
+BENCHMARK_TEMPLATE_INSTANTIATE_F(OrderTickFixture, deserialize, FastPolicy)->Name("MarketData\\deserialize\\FastPolicy");
+BENCHMARK_TEMPLATE_INSTANTIATE_F(OrderTickFixture, deserialize, UncheckedPolicy)->Name("MarketData\\deserialize\\UncheckedPolicy");
 
-BENCHMARK(BenchMark_Handwritten_Deserialize);
+BENCHMARK_REGISTER_F(OrderTickFixture, deserialize_handwritten)->Name("MarketData\\deserialize\\ByHandWritten------->");
 
-//--------------------------------------------------------------------------------------------------------------------------------------------------------------
-// 5. 特性测试：原地字节序转换 & 单字段零拷贝随机读取（Schema::get）
-//namespace
-//{
-//    void BenchMark_Schema_ConvertInPlace(benchmark::State& state)
-//    {
-//        const OrderTick                                          src = make_sample_tick();
-//        alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
-//        std::byte*                                               wp = buffer.data();
-//        (void)OrderTickSchema::serialize<UncheckedPolicy>(src, wp, buffer.data() + buffer.size());
-//
-//        for (auto _ : state)
-//        {
-//            std::byte*       p   = buffer.data();
-//            const std::byte* end = buffer.data() + buffer.size();
-//            OrderTickSchema::convert_in_place<UncheckedPolicy>(p, end);
-//            benchmark::DoNotOptimize(buffer.data());
-//            benchmark::ClobberMemory();
-//        }
-//        state.SetBytesProcessed(state.iterations() * OrderTickSchema::size);
-//    }
-//}
 
-//BENCHMARK(BenchMark_Schema_ConvertInPlace);
-//--------------------------------------------------------------------------------------------------------------------------------------------------------------
-// 模拟行情网关过滤场景：只读取 price（逻辑索引 6）判断是否触发价格告警，跳过整包解包
-namespace
+BENCHMARK_TEMPLATE_DEFINE_F(OrderTickFixture, get, Empty)(benchmark::State& st)
 {
-    void BenchMark_Schema_ZeroCopyGetSingleField(benchmark::State& state)
+    for (auto _ : st)
     {
-        const OrderTick                                          src = make_sample_tick();
-        alignas(64) std::array<std::byte, OrderTickSchema::size> buffer {};
-        std::span<std::byte> sp { buffer };
-        (void)OrderTickSchema::serialize<UncheckedPolicy>(src, sp);
-
-        for (auto _ : state)
+        for (std::size_t i = 0; i < sample_count; ++i)
         {
-            double price = OrderTickSchema::get<6>(std::span<const std::byte> { buffer });
-            benchmark::DoNotOptimize(price);
+            std::uint64_t result = OrderTickSchema::get<2>(readers[i]);
+            benchmark::DoNotOptimize(result);
             benchmark::ClobberMemory();
         }
-        state.SetBytesProcessed(state.iterations() * sizeof(double));
     }
+    st.SetBytesProcessed(st.iterations() * OrderTickSchema::field_type<1>::size * sample_count);
 }
 
-BENCHMARK(BenchMark_Schema_ZeroCopyGetSingleField);
+BENCHMARK_REGISTER_F(OrderTickFixture, get)->Name("MarketData\\get");
+
+BENCHMARK_TEMPLATE_DEFINE_F(OrderTickFixture, try_get, Empty)(benchmark::State& st)
+{
+    for (auto _ : st)
+    {
+        for (std::size_t i = 0; i < sample_count; ++i)
+        {
+            std::optional<std::uint64_t> result = OrderTickSchema::try_get<2>(readers[i]);
+            benchmark::DoNotOptimize(result);
+            benchmark::ClobberMemory();
+        }
+    }
+    st.SetBytesProcessed(st.iterations() * OrderTickSchema::field_type<1>::size * sample_count);
+}
+
+BENCHMARK_REGISTER_F(OrderTickFixture, try_get)->Name("MarketData\\try_get");
+
+
+BENCHMARK_TEMPLATE_DEFINE_F(OrderTickFixture, view, Empty)(benchmark::State& st)
+{
+    for (auto _ : st)
+    {
+        for (std::size_t i = 0; i < sample_count; ++i)
+        {
+            std::span<const std::byte> result = OrderTickSchema::view<4>(readers[i]);
+            benchmark::DoNotOptimize(result.data());
+            benchmark::ClobberMemory();
+        }
+    }
+    st.SetBytesProcessed(st.iterations() * OrderTickSchema::field_type<4>::size * sample_count);
+}
+
+BENCHMARK_REGISTER_F(OrderTickFixture, try_get)->Name("MarketData\\view");
+
+
 //
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------

@@ -1,9 +1,14 @@
 /***************************************************************************************************************************************************************
- * @file    PodCodeEC.hpp 2026-12-20 14:58:37
+ * @file    SchemaForStruct.hpp 2026-12-20 14:58:37
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
 #pragma once
 #include "CodeECBasic.hpp"
+#include "ForFieldBuiltInType.hpp"
+#include "ForFieldStructType.hpp"
+#include "ForField8BitsPack.hpp"
+#include "ForFieldPadding.hpp"
+#include "ForFieldUnionType.hpp"
 
 #include <cstddef>
 #include <span>

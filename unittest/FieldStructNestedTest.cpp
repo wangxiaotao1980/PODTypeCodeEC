@@ -18,6 +18,7 @@ namespace
 
     struct NestedTickSchema
     {
+        static constexpr bool has_variable_array = false;
         static constexpr std::size_t size = 6; // 2 + 4 字节
         template<WirePolicy Policy = CheckedPolicy>
         static bool deserialize(std::span<const std::byte>& sp, NestedTick& msg) noexcept

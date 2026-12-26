@@ -8,7 +8,6 @@
 #include <bit>
 #include <cassert>
 #include <span>
-
 #include <functional>
 #include <optional>
 #include <vector>

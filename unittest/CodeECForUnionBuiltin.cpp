@@ -5,7 +5,7 @@
 #include "ForFieldUnionType.hpp"
 #include "ForFieldBuiltInType.hpp"
 #include "ForFieldPadding.hpp"
-#include "PODCodeEC.hpp"
+#include "SchemaForStruct.hpp"
 
 #include "gmock/gmock.h"
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------

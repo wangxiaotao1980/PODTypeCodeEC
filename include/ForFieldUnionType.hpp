@@ -5,9 +5,10 @@
 #pragma once
 #include "CodeECBasic.hpp"
 
-#include <functional>
 #include <optional>
 #include <span>
+#include <cstring>
+#include <functional>
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
 template <auto Tag, auto UnionMemberPtr, std::endian Endian = std::endian::big>

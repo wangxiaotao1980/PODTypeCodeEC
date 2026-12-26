@@ -3,6 +3,7 @@
  * @author  Wang Xiaotao<wangxiaotao1980@gmail.com>
  **************************************************************************************************************************************************************/
 #pragma once
+
 #include <cstring>
 #include <cstdint>
 #include <array>
@@ -870,6 +871,9 @@ struct BuiltinTypeCodec
 template <typename T, typename ElementSchema>
 struct StructTypeCodec
 {
+    static_assert(!ElementSchema::has_variable_array, "Nested schemas must have a fixed wire size");
+
+
     /// @brief Total serialized size of the nested struct in bytes (compile-time constant).
     static constexpr std::size_t size = ElementSchema::size;
     /**

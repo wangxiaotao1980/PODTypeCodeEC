@@ -7,6 +7,8 @@
 
 #include <functional>
 #include <optional>
+#include <cstdint>
+#include <cstring>
 //--------------------------------------------------------------------------------------------------------------------------------------------------------------
 //
 /**
@@ -176,7 +178,7 @@ struct Field8BitsPack
     {
         if (!wire_check_bounds<CheckedPolicy>(sp, size)) [[unlikely]]
         {
-            return false;
+            return std::nullopt;
         }
 
         uint8_t value {};

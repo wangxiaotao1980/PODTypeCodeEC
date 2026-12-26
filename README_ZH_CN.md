@@ -1,351 +1,488 @@
-# PODTypeCodeEC
+# PODCodeEC
 
-**C++20 声明式二进制协议编解码库 / A C++20 Declarative Binary Protocol
-Codec**
+**面向显式二进制协议布局的 Header-only C++20 编解码库。**
 
-[GitHub](https://github.com/wangxiaotao1980/PODTypeCodeEC) · [MIT
-License](LICENSE)
+[English](README.md) | 简体中文
 
-------------------------------------------------------------------------
+## 项目简介
 
-# 中文文档
+PODCodeEC 通过编译期 Schema 建立 C++ 数据结构与二进制协议之间的映射，面向需要精确控制字段顺序、字节序、字段宽度、填充字节及报文内容的应用场景。
 
-## 1. 项目简介
+Schema 描述的是**线协议布局**，而不是 C++ 对象的内存表示。库使用 `std::span` 将消息编码到调用方提供的字节缓冲区，或者从缓冲区解码到调用方提供的对象。
 
-**PODTypeCodeEC** 是一个基于 C++20 模板、Concepts 和编译期 Schema 的Header-only 二进制协议编解码库。
+适用于网络通信、工业设备协议、嵌入式通信、自定义二进制文件以及高吞吐消息处理。它并非自描述序列化格式，而是由通信双方预先约定 Schema。
 
-它通过成员指针和字段描述符，将业务数据结构与 Wire Format分离。开发者可以显式描述字段顺序、宽度、字节序、填充区域、数组、嵌套结构及
-Tagged Union，无需外部 IDL生成器，也不必为了匹配协议布局而重新排列业务结构体。
+## 主要特性
 
-适用场景：
+- **纯头文件、模板化实现**：无必需的第三方运行时依赖，无需运行时注册字段。
+- **编译期布局**：编译期确定定长线协议大小、逻辑字段索引和字节偏移。
+- **逐字段端序控制**：默认大端，每个字段可独立使用大端或小端。
+- **标量及数组**：支持 1、2、4、8 字节整数、枚举、IEEE 754 浮点数、定长 C 数组及 `std::array`。
+- **嵌套数据**：支持定长结构体 Schema、嵌套结构体和结构体数组。
+- **位域打包**：显式指定 MSB First 或 LSB First，不依赖编译器 bit-field 内存布局。
+- **带 Tag 的 Union**：按 Tag 选择有效分支，使用固定长度的线协议槽位。
+- **显式填充**：支持保留字节及保留位。
+- **柔性尾部**：支持可选的尾部变长数组，依赖编译器扩展及调用方管理存储。
+- **编译期校验策略**：分别提供边界检查和值检查开关。
+- **按需读取**：不解码整个消息即可访问指定字段或数组元素，部分字段支持原始字节视图。
+- **低分配开销**：常规 Codec 使用调用者提供的存储；返回 vector 的柔性数组访问接口会分配内存。
 
--   自定义 TCP/UDP 二进制报文；
--   行情、交易及网关数据结构；
--   工业设备和嵌入式通信协议；
--   需要精确控制字段偏移、字节序和报文布局的固定格式数据；
--   需要直接读取报文中特定字段，而不必解码整包的场景。
+## 环境要求及接入方式
 
-项目目标是提供显式的 Wire Layout、编译期 Schema组合和低开销编解码路径。实际性能取决于编译器、优化选项、平台、报文结构及执行策略；仓库中的
-Benchmark 数据不构成跨平台性能保证。
+- C++20：Concepts、模板、`std::span`、`std::endian`、`std::bit_cast`。
+- 8 位字节及常见大端或小端架构；浮点类型要求 IEEE 754 的 32 位 `float` 和 64 位 `double`。
+- 本次功能验证使用 GCC 14.2.0 的 GNU C++20 模式。源码提供 MSVC 和 GCC/Clang 的字节交换分支，但尚未完成全部跨编译器验证。
+- 基础头文件中包含零长度数组特化，属于编译器扩展。GCC 的严格 ISO C++20 `-pedantic-errors` 模式当前无法编译该特化。柔性数组应视为依赖编译器扩展的功能。
 
-## 2. 核心特性
+将七个头文件按原始名称放在同一个 include 目录中。新版统一入口为：
 
--   **Header-only**：库本身不需要单独编译运行期库。
--   **声明式 Schema**：通过成员指针和字段描述符定义 Wire Format。
--   **编译期布局计算**：计算固定字段尺寸、逻辑字段索引和字段偏移。
--   **显式字节序**：整数、枚举、浮点数和数组元素可指定大端或小端。
--   **非对齐安全访问**：基础整数和浮点 Codec 使用 `std::memcpy`读写原始字节。
--   **随机访问**：通过 `get`、`get_element`、`view`读取指定字段或字节视图。
--   **复合字段**：支持定长数组、嵌套结构、Tagged Union 和尾部变长数组。
--   **执行策略**：通过模板 Policy 选择边界检查和值检查行为。
+```cpp
+#include "SchemaForStruct.hpp"
+```
 
-## 3. 支持的字段描述符
+无需单独编译库文件。以 GCC 为例：
 
-| Descriptor                               | Purpose                                  |
-| ---------------------------------------- | ---------------------------------------- |
-| `FieldInteger<Ptr, Endian>`              | 1、2、4、8 字节整数或字符；不支持 `bool` |
-| `FieldEnum<Ptr, Endian>`                 | `enum` /`enum class`，按底层整数类型编码 |
-| `FieldFloat<Ptr, Endian>`                | IEEE 754 `float` 和 `double`             |
-| `Field8BitsPack<Order, Parts...>`        | 单字节位段，支持 MSB-first / LSB-first   |
-| `FieldPadding<N>`                        | 协议保留字节；序列化时写零，解码时跳过   |
-| `FixedBytesField<Ptr>`                   | 定长一字节元素数组，使用连续块复制       |
-| `FixedArrayFieldForBuiltin<Ptr, Endian>` | 定长内建标量数组                         |
-| `FixedArrayFieldForStruct<Ptr, Schema>`  | 定长结构体数组                           |
-| `FieldNested<Ptr, SubSchema>`            | 定长嵌套结构体                           |
-| `FieldUnion<Ptr, Selector, Cases...>`    | Tagged Union 固定槽位                    |
-| `VariableArrayFieldForBuiltin`           | 尾部内建类型柔性数组                     |
-| `VariableArrayFieldForStruct`            | 尾部结构体柔性数组                       |
+```sh
+g++ -std=gnu++20 -O2 -I./include main.cpp -o demo
+./demo
+```
 
-`PodCodeEC.hpp` 提供`Schema`，但不会自动包含所有字段描述符。使用字段类型时，请显式包含对应头文件。
+GCC 工程中可使用以下 CMake 接入方式（根据实际目录调整，并在使用编译器扩展时配置消费目标）：
 
-## 4. 快速开始
+```cmake
+add_library(PODCodeEC INTERFACE)
+target_include_directories(PODCodeEC INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(PODCodeEC INTERFACE cxx_std_20)
 
-### 4.1 定义业务结构体
+add_executable(demo main.cpp)
+target_link_libraries(demo PRIVATE PODCodeEC)
+set_target_properties(demo PROPERTIES CXX_EXTENSIONS ON)
+```
 
-``` cpp
+## 快速开始
+
+下面定义一个固定 12 字节的协议消息，包含混合端序、枚举、填充和定长数组。
+
+```cpp
+#include "SchemaForStruct.hpp"
+
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 
-#include "PodCodeEC.hpp"
-#include "ForFieldInteger.hpp"
-#include "ForFieldEnum.hpp"
-#include "ForFieldFloat.hpp"
-#include "ForFixedBytesField.hpp"
+enum class Kind : std::uint8_t { sample = 1 };
 
-enum class Side : std::uint8_t { Buy = 1, Sell = 2 };
-
-struct OrderMsg
-{
-    std::uint16_t msg_type{};
-    Side side{};
-    char symbol[4]{};
-    double price{};
-    std::uint32_t flags{};
+struct Message {
+    std::uint16_t version;
+    Kind kind;
+    std::uint32_t sequence;
+    std::array<std::uint16_t, 2> samples;
 };
-```
 
-### 4.2 定义 Wire Schema
-
-``` cpp
-using OrderSchema = Schema<
-    FieldInteger<&OrderMsg::msg_type, std::endian::big>,
-    FieldEnum<&OrderMsg::side, std::endian::big>,
+using MessageSchema = Schema<
+    FieldBuiltInType<&Message::version>,
+    FieldBuiltInType<&Message::kind>,
     FieldPadding<1>,
-    FixedBytesField<&OrderMsg::symbol>,
-    FieldFloat<&OrderMsg::price, std::endian::big>,
-    FieldInteger<&OrderMsg::flags, std::endian::little>
+    FieldBuiltInType<&Message::sequence, std::endian::little>,
+    FieldBuiltInType<&Message::samples>
 >;
 
-static_assert(OrderSchema::size == 20);
-static_assert(OrderSchema::field_count == 5);
-static_assert(OrderSchema::offset<0>() == 0);
-static_assert(OrderSchema::offset<1>() == 2);
-static_assert(OrderSchema::offset<2>() == 4);
-static_assert(OrderSchema::offset<3>() == 8);
-static_assert(OrderSchema::offset<4>() == 16);
+static_assert(MessageSchema::size == 12);
+static_assert(MessageSchema::field_count == 4);
+static_assert(MessageSchema::physical_field_count == 5);
+static_assert(MessageSchema::offset<2>() == 4);
+
+int main() {
+    const Message msg{0x1234, Kind::sample, 0x01020304,
+                      {0xABCD, 0x5678}};
+
+    std::array<std::byte, MessageSchema::size> buffer{};
+    std::span<std::byte> out{buffer};
+
+    if (!MessageSchema::serialize(msg, out) || !out.empty()) {
+        return 1;
+    }
+
+    const auto sequence = MessageSchema::try_get<2>(buffer);
+    const auto sample = MessageSchema::try_get_element<3, 0>(buffer);
+    if (!sequence || *sequence != msg.sequence ||
+        !sample || *sample != 0xABCD) {
+        return 2;
+    }
+
+    std::span<const std::byte> in{buffer};
+    Message decoded{};
+    if (!MessageSchema::deserialize(in, decoded) || !in.empty()) {
+        return 3;
+    }
+
+    return decoded.version == msg.version &&
+           decoded.kind == msg.kind &&
+           decoded.sequence == msg.sequence &&
+           decoded.samples == msg.samples ? 0 : 4;
+}
 ```
 
-`FieldPadding<1>` 不绑定业务结构体成员。它在 Wire Format
-中占一个字节，但不计入 `field_count`，逻辑索引会跳过 Padding。
+序列化后的字节：
 
-### 4.3 序列化与反序列化
+```text
+12 34 | 01 | 00 | 04 03 02 01 | AB CD 56 78
+```
 
-``` cpp
-OrderMsg src{
-    .msg_type = 0x0102,
-    .side = Side::Buy,
-    .symbol = {'A', 'A', 'P', 'L'},
-    .price = 248.75,
-    .flags = 0x0000001F
+| 逻辑索引 | 偏移 | 字段 | 编码形式 | 字节数 |
+| ---: | ---: | --- | --- | ---: |
+| 0 | 0 | version | 大端 | 2 |
+| 1 | 2 | kind | 单字节枚举 | 1 |
+| — | 3 | 保留 | 填充零 | 1 |
+| 2 | 4 | sequence | 小端 | 4 |
+| 3 | 8 | samples | 两个大端整数 | 4 |
+
+协议布局由 Schema 决定，不依赖 `sizeof(Message)`、成员内存对齐或编译器隐式填充，因此没有必要对整个 C++ 结构体使用压缩对齐。
+
+## 库的架构
+
+```text
+Schema<Fields...>
+    ├── FieldBuiltInType   ── BuiltinTypeCodec
+    ├── FieldStructType    ── StructTypeCodec ── 定长元素 Schema
+    ├── Field8BitsPack     ── BitsPart / BitPadding
+    ├── FieldUnion         ── CaseBuiltin / CaseStruct
+    └── FieldPadding
+
+            serialize / deserialize
+                       ↕
+                std::span<std::byte>
+```
+
+### 字段描述器
+
+| 字段描述器 | 主要用途 |
+| --- | --- |
+| `FieldBuiltInType<MemberPtr, Endian, CountGetter>` | 内置标量、定长数组、尾部柔性数组；默认大端 |
+| `FieldStructType<MemberPtr, ElementSchema, CountGetter>` | 嵌套结构体、定长结构体数组、定长元素的柔性数组 |
+| `Field8BitsPack<Order, Parts...>` | 将一个或多个位段打包为一个字节 |
+| `BitsPart<Width, Getter, Setter>` | 描述逻辑位段；Getter 返回 `std::uint8_t` |
+| `BitPadding<Width>` | 保留位：编码写零，解码忽略 |
+| `FieldPadding<N>` | 保留字节：编码写零，解码跳过 |
+| `FieldUnion<UnionPtr, Selector, Cases...>` | 按 Tag 选择 Union 分支，使用固定长度槽位 |
+| `CaseBuiltin<Tag, UnionMemberPtr, Endian>` | 内置标量或定长数组的 Union 分支 |
+| `CaseStruct<Tag, UnionMemberPtr, ElementSchema>` | 结构体或结构体数组的 Union 分支；应使用平凡定长成员 |
+
+`BuiltinTypeCodec<T, Endian>` 负责标量编码和字节序转换。`StructTypeCodec<T, ElementSchema>` 将操作委托给定长元素 Schema；新版已通过编译期断言拒绝含直接柔性字段的嵌套 Schema。
+
+支持的标量不包含 `bool`，包括满足宽度约束的整数、底层为受支持整数的枚举、`float`、`double`。设计跨平台协议时推荐使用固定宽度整数及显式指定底层类型的枚举。
+
+当前没有针对字符串、标准 vector、任意指针、`std::variant`、`std::optional` 的内置字段描述器。柔性数组访问函数返回 vector，并不表示能够直接为 vector 成员建立柔性数组描述器。
+
+## Schema API
+
+| API | 说明 |
+| --- | --- |
+| `S::size` | 固定线协议长度，包含显式字节填充；柔性尾部贡献 0 |
+| `S::serialized_size(msg)` | 固定头部和运行时尾部的总长度；当前不具备完整溢出保护 |
+| `S::field_count` | 逻辑字段数，不包含字节填充 |
+| `S::physical_field_count` | 全部物理描述器数量 |
+| `S::has_variable_array` | 是否存在直接柔性数组字段 |
+| `S::variable_field_count` | 直接柔性数组字段数（0 或 1） |
+| `S::field_type<I>` | 逻辑索引 I 对应的描述器类型 |
+| `S::offset<I>()` | 逻辑字段 I 的编译期字节偏移 |
+| `S::serialize<Policy>(msg, out)` | 编码到可写字节 span，返回 bool |
+| `S::deserialize<Policy>(in, msg)` | 从只读字节 span 解码，返回 bool |
+| `S::get<I>(bytes)` | 无边界检查的按需字段读取 |
+| `S::try_get<I>(bytes)` | 返回 optional 的有检查读取，当前要求整个固定头部存在 |
+| `S::get_element<I, J>(bytes)` | 无边界检查读取数组指定元素 |
+| `S::try_get_element<I, J>(bytes)` | 有检查地读取数组指定元素 |
+| `S::view<I>(bytes)` | 支持的字段的非拥有式原始字节视图 |
+
+**游标语义：** 编解码接受 span 引用，在处理各字段时逐步推进游标。成功表示 Schema 的字段处理完毕，但可能仍存在剩余字节。若处理单个完整报文，应同时检查 bool 返回值和 span 是否为空。失败时对象、缓冲区及 span 可能已发生部分修改，操作不具有事务性。
+
+直接调用 `get`、`get_element`、`view` 之前必须由调用方保证偏移和长度合法。字节填充不参与逻辑索引，一个完整位包算作一个逻辑字段。视图生命周期依赖原始缓冲区。
+
+## 进阶使用示例
+
+下面的示例沿用快速开始中的 include，可通过统一入口使用。
+
+### 1. 嵌套结构体与定长数组
+
+```cpp
+struct Point {
+    float x;
+    float y;
 };
 
-std::array<std::byte, OrderSchema::size> buffer{};
+using PointSchema = Schema<
+    FieldBuiltInType<&Point::x>,
+    FieldBuiltInType<&Point::y>
+>;
 
-std::byte* write_p = buffer.data();
-const std::byte* write_end = buffer.data() + buffer.size();
-
-bool ok = OrderSchema::serialize(src, write_p, write_end);
-
-OrderMsg dst{};
-const std::byte* read_p = buffer.data();
-const std::byte* read_end = buffer.data() + buffer.size();
-
-ok = OrderSchema::deserialize(read_p, read_end, dst);
-```
-
-### 4.4 随机访问
-
-``` cpp
-// Raw-pointer overload：调用方必须保证字段范围可读。
-double price = OrderSchema::get<3>(buffer.data());
-
-// Span overload：CheckedPolicy 下执行字段范围检查。
-double checked_price =
-    OrderSchema::get<3>(std::span<const std::byte>{buffer});
-
-// FixedBytesField::view 返回引用原缓冲区的只读视图，不复制字节。
-auto symbol_view = OrderSchema::view<2>(buffer.data());
-```
-
-数组字段可使用`Schema::get_element<Index, ElementIndex>()`。变长数组使用接收完整报文`std::span<const std::byte>` 的重载。
-
-原始指针形式的随机访问接口不携带缓冲区长度，调用方必须保证字段范围有效。需要边界检查时，优先使用`std::span` 重载。
-
-## 5. Schema 与字段行为
-
--   `Schema::size`：固定部分的 Wire Size；不包含尾部变长数组 Payload。
--   `Schema::field_count`：逻辑字段数量，不包含 `FieldPadding`。
--   `Schema::physical_field_count`：字段描述符总数，包含 Padding。
--   `Schema::offset<Index>()`：逻辑字段的编译期 Wire Offset。
--   `Schema::serialized_size(msg)`：固定部分加尾部变长 Payload的总长度。
--   `Schema::get<Index>()`：读取单个字段。
--   `Schema::get_element<Index, ElementIndex>()`：读取数组元素。
--   `Schema::view<Index>()`：为 `FixedBytesField`返回固定长度只读字节视图。
--   `Schema::convert_in_place()`：按字段声明原地转换字节序。
-
-Schema最多允许一个变长数组字段，并要求它是最后一个物理字段。`FieldNested`要求子 Schema 为定长 Schema。
-
-## 6. Policy 执行策略
-
-| Policy            | `check_bounds` | `check_values` | 适用场景                               |
-| ----------------- | -------------- | -------------- | -------------------------------------- |
-| `CheckedPolicy`   | `true`         | `true`         | 默认策略；优先用于外部输入             |
-| `FastPolicy`      | `false`        | `true`         | 调用方已保证缓冲区范围有效             |
-| `UncheckedPolicy` | `false`        | `false`        | 仅用于调用方完全控制且已验证的内部数据 |
-
-示例：
-
-``` cpp
-OrderSchema::serialize<CheckedPolicy>(src, write_p, write_end);
-OrderSchema::deserialize<FastPolicy>(read_p, read_end, dst);
-```
-
-不指定 Policy 时，默认使用 `CheckedPolicy`。`FastPolicy` 和`UncheckedPolicy` 会跳过边界检查；使用前必须由调用方保证缓冲区范围有效。
-
-**安全提示：** 当前部分复合字段的错误传播和 Policy行为仍需进一步审计。尤其是 Tagged Union 分支匹配及位段值检查，不应仅凭Policy 名称推断所有字段都具有完全一致的行为。处理不可信网络数据时使用`CheckedPolicy`，并结合"当前限制"部分评估风险。
-
-## 7. Tagged Union
-
-`FieldUnion<UnionPtr, Selector, Cases...>` 使用 `Selector(msg)`选择分支。当前 Case 描述符包括：
-
--   `CaseBuiltin<Tag, UnionMemberPtr, Endian>`
--   `CaseStruct<Tag, UnionMemberPtr, Schema>`
--   `CaseArrayImpl` 及源码提供的快捷别名（例如 `CaseBuiltinArray`）。
-
-Union 的 Wire Slot 长度等于所有 Case中最大的分支长度。序列化较短分支时，固定槽位的剩余部分会写零。
-
-**当前限制：** `FieldUnion::convert_in_place()` 没有外层消息的 Tag上下文，目前只跳过 Union 固定槽位，不会根据活动分支转换Payload。包含需要字节序转换的 Union Payload 时，不应依赖当前`Schema::convert_in_place()` 自动完成该分支转换。
-
-## 8. 尾部变长数组与安全注意事项
-
-当前变长数组描述符基于尾部柔性数组成员，例如：
-
-``` cpp
-struct FlexiblePacket
-{
-    std::uint32_t count;
-    std::uint32_t data[];
+struct Cloud {
+    Point origin;
+    std::array<Point, 2> samples;
 };
 
-using FlexiblePacketSchema = Schema<
-    FieldInteger<&FlexiblePacket::count, std::endian::big>,
-    VariableArrayFieldForBuiltin<
-        &FlexiblePacket::data,
-        [](const FlexiblePacket& msg) { return msg.count; },
-        std::endian::big
+using CloudSchema = Schema<
+    FieldStructType<&Cloud::origin, PointSchema>,
+    FieldStructType<&Cloud::samples, PointSchema>
+>;
+
+static_assert(PointSchema::size == 8);
+static_assert(CloudSchema::size == 24);
+static_assert(CloudSchema::offset<1>() == 8);
+```
+
+PointSchema 的线协议长度为 8 字节，由外层 Schema 组合为 24 字节的报文。嵌套元素 Schema 必须具有固定的线协议长度，新版 `StructTypeCodec` 已对普通嵌套字段进行这一约束。
+
+### 2. 单字节位域打包
+
+```cpp
+struct Bits {
+    std::uint8_t priority : 3;
+    std::uint8_t channel  : 4;
+    std::uint8_t ready    : 1;
+};
+
+using Priority = BitsPart<3,
+    [](const Bits& b) noexcept { return std::uint8_t(b.priority); },
+    [](Bits& b, std::uint8_t v) noexcept { b.priority = v; }
+>;
+using Channel = BitsPart<4,
+    [](const Bits& b) noexcept { return std::uint8_t(b.channel); },
+    [](Bits& b, std::uint8_t v) noexcept { b.channel = v; }
+>;
+using Ready = BitsPart<1,
+    [](const Bits& b) noexcept { return std::uint8_t(b.ready); },
+    [](Bits& b, std::uint8_t v) noexcept { b.ready = v; }
+>;
+
+using MSB = Schema<
+    Field8BitsPack<BitOrder::msb_first, Priority, Channel, Ready>
+>;
+using LSB = Schema<
+    Field8BitsPack<BitOrder::lsb_first, Priority, Channel, Ready>
+>;
+
+bool bit_example() {
+    const Bits bits{5, 9, 1};
+    std::array<std::byte, 1> raw{};
+    std::span<std::byte> out{raw};
+
+    if (!MSB::serialize(bits, out) || raw[0] != std::byte{0xB3}) {
+        return false;
+    }
+
+    out = raw;
+    return LSB::serialize(bits, out) && raw[0] == std::byte{0xCD};
+}
+```
+
+在相同成员取值下，两种位序分别产生：
+
+```text
+MSB first: [priority:101][channel:1001][ready:1] = 0xB3
+LSB first: [ready:1][channel:1001][priority:101] = 0xCD
+```
+
+上述位模式从 bit 7 至 bit 0 排列。位序决定整个位段的存放位置，并非反转每个数值内部的位模式。总位宽不能超过 8 位。可使用 `BitPadding<N>` 定义保留位；编码时未使用位初始化为零，解码时不检查保留位值。Getter 必须返回 `std::uint8_t`，Setter 应避免抛出异常；无检查模式下所有 Getter 结果必须符合声明位宽。
+
+### 3. 带 Tag 的 Union
+
+```cpp
+enum class PayloadKind : std::uint8_t { small = 1, large = 2 };
+
+union Payload {
+    std::uint16_t small;
+    std::uint32_t large;
+};
+
+struct Packet {
+    PayloadKind kind;
+    Payload payload;
+};
+
+using PacketSchema = Schema<
+    FieldBuiltInType<&Packet::kind>,
+    FieldUnion<
+        &Packet::payload,
+        [](const Packet& p) noexcept { return p.kind; },
+        CaseBuiltin<PayloadKind::small, &Payload::small>,
+        CaseBuiltin<PayloadKind::large, &Payload::large>
     >
 >;
+
+static_assert(PacketSchema::size == 5);
+
+bool union_example() {
+    const Packet msg{PayloadKind::small, Payload{.small = 0x1234}};
+    std::array<std::byte, PacketSchema::size> buffer{};
+    std::span<std::byte> out{buffer};
+
+    if (!PacketSchema::serialize(msg, out) || !out.empty()) {
+        return false;
+    }
+
+    std::span<const std::byte> in{buffer};
+    Packet decoded{};
+    return PacketSchema::deserialize(in, decoded) && in.empty() &&
+           decoded.kind == PayloadKind::small &&
+           decoded.payload.small == 0x1234;
+}
 ```
 
-`T[]` / `T[0]` 尾部成员属于编译器扩展，并非标准 C++20成员数组。使用前应确认编译器支持，并由调用方保证目标对象具有足够的尾部存储空间以及有效的元素对象生命周期。
-
-当前 `VariableArrayFieldImpl::deserialize()` 根据 Count写入目标柔性数组，但接口没有单独接收目标数组容量的参数。因此，`CheckedPolicy`
-对输入字节范围的检查**不等于**目标数组容量检查。不得将未经验证的外部Count 直接用于容量未知的目标缓冲区。
-
-`Schema::get<Index>(std::span<const std::byte>)` 对变长数组返回`std::vector`，这是拥有型结果，不是零拷贝视图。
-
-## 9. 原地字节序转换
-
-``` cpp
-std::byte* p = buffer.data();
-const std::byte* end = buffer.data() + buffer.size();
-
-bool ok = OrderSchema::convert_in_place(p, end);
+```text
+small 分支：01 | 12 34 00 00
+large 分支：02 | xx xx xx xx
+                  4 字节 Union 槽位
 ```
 
-该操作会修改原始缓冲区。调用前应确认缓冲区处于预期字节序；重复转换会再次改变字节顺序。单字节字段和Padding 只推进游标。
+槽位大小等于最大 Case 的线协议长度，而非 `sizeof(Payload)`。成功编码时较短分支的剩余字节自动填零。Tag 必须在 Union 字段之前解码，Selector 从消息中获取 Tag。编码时必须保证活动成员与 Tag 一致，使用唯一 Tag 和平凡定长成员。`CaseStruct` 也可描述结构体或结构体数组，但不应将柔性元素 Schema 用于 Union 分支。
 
-当前 `FieldUnion::convert_in_place()` 不会解析 Tag并转换活动分支，包含需要转换的 Union Payload 时应显式处理。
+当前 CheckedPolicy 拒绝未知 Tag，但 FastPolicy/UncheckedPolicy 可能接受未知 Tag。Union 的 optional 访问路径还有编译期缺陷，建议使用有检查的完整解码。
 
-## 10. 构建与测试
+### 4. 原始字节视图
 
-### 环境要求
+```cpp
+struct Bytes {
+    std::array<std::uint8_t, 4> payload;
+};
 
--   C++20 编译器；
--   CMake 3.28.3 或更高版本；
--   GoogleTest；
--   Google Benchmark。
+using BytesSchema = Schema<FieldBuiltInType<&Bytes::payload>>;
 
-当前 CMake 配置在配置阶段同时执行 `find_package(GTest REQUIRED)` 和`find_package(benchmark REQUIRED)`。
-
-### 构建
-
-``` bash
-git clone https://github.com/wangxiaotao1980/PODTypeCodeEC.git
-cd PODTypeCodeEC
-
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --parallel
+std::span<const std::byte> payload_view(
+    std::span<const std::byte> frame) noexcept
+{
+    if (frame.size() < BytesSchema::size) {
+        return {};
+    }
+    return BytesSchema::view<0>(frame);
+}
 ```
 
-### 运行单元测试
+视图不拥有数据、不分配内存，也不执行字节序转换。当前 view 只支持单字节元素或与本机端序一致的定长内置数组，以及 Union 原始槽位。必须保证原始缓冲区在视图使用期间有效。
 
-``` bash
-./build/PODCodeECUnitTest
+### 5. 尾部柔性数组（实验性功能）
+
+```cpp
+struct Tail {
+    std::uint16_t count;
+    std::uint16_t values[];
+};
+
+using TailSchema = Schema<
+    FieldBuiltInType<&Tail::count>,
+    FieldBuiltInType<&Tail::values, std::endian::big, &Tail::count>
+>;
+
+static_assert(TailSchema::size == 2);
+static_assert(TailSchema::has_variable_array);
+
+bool inspect_tail() {
+    const std::array<std::byte, 6> frame{
+        std::byte{0}, std::byte{2},
+        std::byte{0}, std::byte{7},
+        std::byte{0}, std::byte{9}
+    };
+
+    const auto count = TailSchema::try_get<0>(frame);
+    const auto values = TailSchema::try_get<1>(frame);
+
+    return count && values && values->size() == *count &&
+           values->size() == 2 &&
+           (*values)[0] == 7 && (*values)[1] == 9;
+}
 ```
 
-Windows 多配置生成器的典型路径：
+以上仅演示完整报文的只读尾部访问，不实例化、不写入柔性数组对象，依赖 GNU 柔性数组扩展。一个 Schema 最多包含一个直接柔性字段，且必须位于物理字段列表最后。CountGetter 应返回无符号整数，解码时提供元素数的字段必须先被解码。
 
-``` powershell
-.\build\Release\PODCodeECUnitTest.exe
+按需读取尾部时，函数使用报文剩余字节推算元素数，而不调用 CountGetter。应传入一个准确的完整帧，校验字节对齐和声明数量，并在分配 vector 或处理数据前设定业务上限。
+
+完整编码或解码要求调用者独立验证对象存储容量、元素生命周期和长度计算溢出。当前接口无法获得实际分配的元素数，所以仅检查线协议 span 不能保证柔性数组写入安全。在容量管理 API 完善前，推荐先使用上述只读访问方式。
+
+## 校验策略
+
+| 策略 | 边界检查 | 值检查开关 | 预期场景 |
+| --- | --- | --- | --- |
+| `CheckedPolicy`（默认） | 开启 | 开启 | 外部数据，配合业务校验 |
+| `FastPolicy` | 关闭 | 开启 | 已确认缓冲区范围，希望保留值校验 |
+| `UncheckedPolicy` | 关闭 | 关闭 | 已完成验证的可信内部数据 |
+
+自定义策略可以满足 WirePolicy concept：
+
+```cpp
+struct CustomPolicy {
+    static constexpr bool check_bounds = true;
+    static constexpr bool check_values = false;
+};
+
+static_assert(WirePolicy<CustomPolicy>);
 ```
 
-### 运行 Benchmark
+默认推荐使用有检查的编解码方式。当前值检查主要体现在位包编码的位宽验证。普通枚举取值域、魔数、数值范围、保留字节以及业务规则并不会自动得到校验。
 
-``` bash
-./build/PODCodeECBenchMark
+**当前注意事项：** 部分复合 Codec 根据 `check_bounds` 决定是否传播失败结果，因此 FastPolicy 可能忽略子字段的值检查失败。修复前不应将 FastPolicy 作为协议语义校验器。即使 CheckedPolicy 也需要调用方执行柔性对象容量和协议语义检查。
+
+## 性能设计
+
+库通过以下方式减少运行时开销：
+
+- 编译期字段布局和策略选择。
+- 编译器提供的字节交换 intrinsic，以及编译期端序分支。
+- 基于 `memcpy` 的标量访问，避免直接从协议字节缓冲区解引用未对齐的类型指针。
+- 适用的内置数组执行批量复制，跨端序时使用逐元素 Codec。
+- 固定字段按编译期计算的偏移直接访问。
+- 调用方管理输出缓冲区和目标对象。
+
+常规 Codec 不需要内部堆内存分配；返回 vector 的柔性数组访问会分配。只有符合条件的字节视图是无拷贝操作，并非所有编解码都属于零拷贝。
+
+本文不声明未经实测的吞吐量或延迟。建议通过 Google Benchmark 使用等价的已验证输入，对标量消息、本机及跨端序数组、位包、嵌套结构和 Union 的各校验策略进行对比测试。
+
+## 当前限制及开发状态
+
+| 项目 | 当前状态 |
+| --- | --- |
+| 统一入口 | `SchemaForStruct.hpp` 已包含全部字段描述器 |
+| 定长嵌套布局 | `StructTypeCodec` 拒绝含直接柔性数组的 Schema |
+| 位包有检查访问 | 截断读取已正确返回 `std::nullopt` |
+| 柔性对象容量 | 不检查实际对象容量，调用方必须单独验证 |
+| 复合字段错误传播 | 关闭边界检查时部分路径会丢失子操作失败结果 |
+| Union 分支 | 定长约束及生命周期约束不统一，未限制重复 Tag |
+| Union optional 访问 | `FieldUnion::try_get`、`CaseStruct::try_get_element` 因返回 false 可能无法实例化 |
+| 动态长度计算 | `serialized_size` 的乘法及加法没有完整溢出保护 |
+| 无检查访问 | 非法 span 或偏移违反前置条件；不支持的 view 类型约束不完整 |
+| 头文件可移植性 | `ForFieldStructType.hpp` 单独包含时仍缺少 `<functional>` |
+| 编译器扩展 | GCC 下零长度数组支持不完整，空 Schema 当前无法实例化 |
+
+建议下一步增加显式柔性对象容量、独立于边界策略传播子操作失败、禁止变长 Union 分支、统一平凡类型及 Tag 唯一性约束，增加安全长度计算、完善 view 约束及 sanitizer、模糊测试、Benchmark 覆盖。
+
+### 测试验证
+
+在 GCC 14.2.0、GNU C++20 模式下完成以下针对性验证：
+
+- 混合大小端、枚举、定长数组、填充、逻辑索引和精确编码字节。
+- 定长消息的往返编解码及 CheckedPolicy 拒绝截断输入。
+- 嵌套结构体及数组编解码。
+- MSB/LSB 位包（`0xB3`、`0xCD`）及截断访问正确返回 nullopt。
+- 固定槽位 Union 编解码及受支持的数组字节视图。
+- 柔性尾部只读访问，以及 StructTypeCodec 对嵌套变长 Schema 的编译期拒绝。
+- 已复现剩余的 FastPolicy 错误传播及未知 Tag 缺陷、Union optional 实例化错误和独立头文件包含问题。
+
+上述是针对性的功能验证，并非完整测试覆盖或性能实测。MSVC、Clang、柔性尾部完整分配/生命周期，以及全部 sanitizer 路径尚未验证。
+
+## 头文件结构
+
+```text
+SchemaForStruct.hpp       # 统一入口、Schema 与字段访问
+CodeECBasic.hpp           # 类型萃取、Concepts、Policy 和基础 Codec
+ForFieldBuiltInType.hpp   # 内置标量与数组
+ForFieldStructType.hpp    # 嵌套结构体及结构体数组
+ForField8BitsPack.hpp     # 单字节位域打包
+ForFieldPadding.hpp       # 显式字节填充
+ForFieldUnionType.hpp     # 带 Tag 的 Union 及其分支
 ```
 
-Windows：
+## 作者与许可证
 
-``` powershell
-.\build\Release\PODCodeECBenchMark.exe
-```
+作者：**Wang Xiaotao**（`wangxiaotao1980@gmail.com`）。
 
-Google Benchmark 可使用过滤参数：
-
-``` bash
-./build/PODCodeECBenchMark --benchmark_filter=Serialize
-```
-
-## 11. Benchmark 参考数据
-
-仓库记录的一组示例结果如下。测试报文为 48 字节混合字段行情结构，Schema
-路径在 Benchmark 源码中使用 `UncheckedPolicy`。
-
-| Benchmark      | Schema   | 手写实现 |
-| -------------- | -------- | -------- |
-| Serialize      | 3.96 ns  | 3.91 ns  |
-| Deserialize    | 2.78 ns  | 2.30 ns  |
-| ConvertInPlace | 2.29 ns  | ---      |
-| 单字段 `get`   | 0.292 ns | ---      |
-
-这些数值不是跨 CPU、编译器或协议结构的性能保证。原始记录没有完整列出 CPU型号、编译器版本和全部运行参数。复测时应记录硬件、编译器、优化选项、Policy、报文尺寸及Benchmark 命令。
-
-单字段 `get`只读取一个字段，不等价于整包解码吞吐量。与其他库比较时，应使用相同报文布局、检查策略、优化级别和测量方式。
-
-## 12. 当前限制与后续方向
-
-以下是当前实现的限制及可能的后续工作，并非已实现功能：
-
-1.  **柔性数组容量：**
-    当前尾部变长数组接口没有独立的目标容量参数，且依赖 `T[]` / `T[0]`编译器扩展。可考虑增加基于 `std::span<T>` 的标准 C++ 接口。
-2.  **Union 原地转换：** 当前 `FieldUnion::convert_in_place()`只跳过固定槽位，尚未根据 Tag 转换活动分支。
-3.  **Policy 一致性：** 部分复合字段的错误传播和检查策略需要统一审计。
-4.  **位段范围检查：** 当前 `BitsPart::encode()` 的检查条件使用`CheckedPolicy`，需要核对其与传入 Policy 的一致性。
-5.  **变长长度计算：**
-    应进一步统一元素数量转换、乘法溢出和总长度加法溢出检查。
-6.  **批量数组优化：**
-    在对象表示、字节序及语义条件允许时，可为定长标量数组增加批量处理路径。
-7.  **工程集成：** 可补充安装规则、导出 CMake Target、跨平台 CI、Fuzz测试和 Sanitizer 配置。
-
-## 13. 目录结构
-
-``` text
-PODTypeCodeEC/
-├── include/
-│   ├── PodCodeEC.hpp
-│   ├── PodCodeECBase.hpp
-│   ├── ForFieldInteger.hpp
-│   ├── ForFieldEnum.hpp
-│   ├── ForFieldFloat.hpp
-│   ├── ForField8BitsPack.hpp
-│   ├── ForFieldPadding.hpp
-│   ├── ForFixedBytesField.hpp
-│   ├── ForFixedArrayField.hpp
-│   ├── ForFieldNested.hpp
-│   ├── ForFieldUnion.hpp
-│   └── ForVariableArrayField.hpp
-├── unittest/
-├── benchmark/
-├── CMakeLists.txt
-├── LICENSE
-└── README.md
-```
-
-## 14. License
-
-本项目使用 [MIT License](LICENSE)。
+当前提供的头文件未明确指定许可证。分发或复用前请以仓库实际提供的 LICENSE 为准。

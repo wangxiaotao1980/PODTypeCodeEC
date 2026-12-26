@@ -48,8 +48,13 @@ target_include_directories(PODCodeECUnitTest PRIVATE include)
 target_compile_definitions(PODCodeECUnitTest PRIVATE WIRE_DISABLE_RUNTIME_BOUNDS_CHECK)
 
 set(PODCodeECBenchMark_SRC
+        benchmark/ArrayBenchMark.cpp
+        benchmark/BitsPackBenchMark.cpp
+        benchmark/HeaderStructBenchMark.cpp
         benchmark/MarketBenchMark.cpp
+        benchmark/NestedStructBenchMark.cpp
         benchmark/PodCodeECBenchMark.Main.cpp
+        benchmark/TaggedBenchMark.cpp
 )
 
 add_executable(PODCodeECBenchMark ${PODCodeECBenchMark_SRC})

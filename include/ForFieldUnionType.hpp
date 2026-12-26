@@ -226,7 +226,7 @@ struct CaseStruct<Tag, UnionMemberPtr, ElementSchema>
 
         if (!wire_check_bounds<CheckedPolicy>(sp, (ElementIndex + 1) * ElementSchema::size)) [[unlikely]]
         {
-            return false;
+            return std::nullopt;
         }
         sp = sp.subspan(ElementIndex * ElementSchema::size);
         ScalarType      value {};
